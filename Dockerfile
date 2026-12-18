@@ -518,7 +518,9 @@ RUN R -q -e 'pak::pkg_install(c("devtools", "pkgdown", "roxygen2", "testthat", "
 # the development version, not whatever an r-universe build cycle (or
 # CRAN) most recently blessed.
 #
-# Since v1.2.5 the set is: vscode.tutorials, misc.tutorials, ims.tutorials
+# (openintro.modern is the package and repo that was called ims.tutorials
+# until 2026-12-15.)
+# Since v1.2.5 the set is: vscode.tutorials, misc.tutorials, openintro.modern
 # (all Quarto tutorials on learnr2), learnr2 itself, and primer.data (the
 # data package the primer BOOK needs — PPBDS/primer's devcontainer runs on
 # this image). tutorial.helpers and primer.tutorials were DROPPED
@@ -569,7 +571,7 @@ RUN R -q -e 'pak::pkg_install(c("devtools", "pkgdown", "roxygen2", "testthat", "
 # the course packages, same refresh knob) is what the R Tutorials VS Code
 # extension (RT_EXT_VERSION >= 1.1.0) calls to list and run tutorials:
 # learnr2::available_tutorials() and learnr2::run_tutorial(), which hands a
-# classic learnr tutorial to learnr. ims.tutorials (added 2026-10-06, the
+# classic learnr tutorial to learnr. openintro.modern (added 2026-10-06, the
 # IMS companion course, built on learnr2) Imports it, but it is still named
 # here explicitly so the Tutorials panel works even if that ever changes.
 # learnr2 is ALWAYS the latest GitHub HEAD (David, 2026-10-07): it has no
@@ -611,7 +613,7 @@ RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
  && R -q -e 'options(repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/noble/'"${P3M_SNAPSHOT}"'")); pak::pkg_install(c( \
         "PPBDS/vscode.tutorials", \
         "PPBDS/misc.tutorials", \
-        "PPBDS/ims.tutorials", \
+        "PPBDS/openintro.modern", \
         "PPBDS/primer.data" \
     ), upgrade = TRUE, dependencies = TRUE)' \
  && R -q -e 'options(repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/noble/'"${P3M_SNAPSHOT}"'")); pak::pkg_install("PPBDS/learnr2", upgrade = TRUE)' \
@@ -623,7 +625,7 @@ RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
 # caught here at build time.) And learnr must NOT be installed: nothing in
 # the course needs it, and if a future dependency quietly pulled it back,
 # the Tutorials panel would start listing classic tutorials again.
-RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "ims.tutorials", "learnr2", "primer.data", "knitr", "rmarkdown")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p); if (requireNamespace("learnr", quietly = TRUE)) stop("learnr is installed but should not be: something pulled it back in (check the course packages and learnr2 dependencies)"); cat("course packages OK, learnr absent\n")'
+RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro.modern", "learnr2", "primer.data", "knitr", "rmarkdown")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p); if (requireNamespace("learnr", quietly = TRUE)) stop("learnr is installed but should not be: something pulled it back in (check the course packages and learnr2 dependencies)"); cat("course packages OK, learnr absent\n")'
 
 # Smoke test 1c: duckdb comes from the snapshot as a binary and runs a query.
 # The misc.tutorials r4ds tutorials ship .duckdb data files (storage version
@@ -636,7 +638,7 @@ RUN R --vanilla -e 'if (requireNamespace("duckdb", quietly = TRUE)) { con <- DBI
 # Suggests is the ships-to-students contract (see the install block
 # above). Reads the lists from the installed DESCRIPTIONs, so it
 # self-maintains as those repos curate their Suggests.
-RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "ims.tutorials")) { s <- utils::packageDescription(p, fields = "Suggests"); if (is.na(s)) next; deps <- trimws(sub("[(].*", "", strsplit(s, ",")[[1]])); for (d in deps[nzchar(deps)]) if (!requireNamespace(d, quietly = TRUE)) stop("Suggests smoke test: ", d, " (suggested by ", p, ") failed to load") }'
+RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro.modern")) { s <- utils::packageDescription(p, fields = "Suggests"); if (is.na(s)) next; deps <- trimws(sub("[(].*", "", strsplit(s, ",")[[1]])); for (d in deps[nzchar(deps)]) if (!requireNamespace(d, quietly = TRUE)) stop("Suggests smoke test: ", d, " (suggested by ", p, ") failed to load") }'
 
 # Pre-render every Quarto tutorial (all three course packages and learnr2's own) into
 # the rstudio user's learnr2 render cache, ~/.cache/R/learnr2. Rendering one
@@ -1144,7 +1146,7 @@ RUN set -eux; \
 # (c) Every course package's tutorials must be discoverable through learnr2,
 # the way the R Tutorials extension lists them (catches a broken tutorial
 # pkg). Was learnr::available_tutorials("tutorial.helpers") until v1.2.5.
-RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "ims.tutorials")) { ts <- learnr2::available_tutorials(package = p); if (nrow(ts) == 0) stop("no tutorials found in ", p); cat("TUTORIALS OK:", p, nrow(ts), "\n") }'
+RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro.modern")) { ts <- learnr2::available_tutorials(package = p); if (nrow(ts) == 0) stop("no tutorials found in ", p); cat("TUTORIALS OK:", p, nrow(ts), "\n") }'
 
 # (d) The R Tutorials extension's own listing call must work: it runs exactly
 # this (src/extension.ts) to fill the Tutorials panel. A learnr2 that loads
