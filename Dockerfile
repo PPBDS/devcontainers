@@ -952,7 +952,7 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # nothing here installs Suggests of learnr2, and smoke test 1 fails if
 # learnr comes back (the Tutorials panel would list classic tutorials).
 USER rstudio
-ARG COURSE_PKG_REFRESH=2026-12-18
+ARG COURSE_PKG_REFRESH=2026-12-18b
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
  && touch /tmp/.course-install-start \
  && R -q -e 'pak::pkg_install(c("PPBDS/vscode.tutorials", "PPBDS/misc.tutorials", "learnr2-tutorials/openintro.modern", "PPBDS/primer.data"), upgrade = TRUE, dependencies = TRUE)' \
