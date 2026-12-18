@@ -175,14 +175,23 @@ jobs:
             echo "fewer than two completed builds; nothing to prune"; exit 0
           fi
           echo "pruning caches last accessed before $cutoff"
-          deleted=0
+          # A concurrent run can delete a cache first: that DELETE answers
+          # 404 and is fine. Any other failure (403, rate limit, 5xx) is
+          # printed and fails the job, after the loop has tried the rest.
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" \
               --jq '.actions_caches[] | [.id, .last_accessed_at] | @tsv' \
-            | while IFS=$'\t' read -r id ts; do
-                if [[ "$ts" < "$cutoff" ]]; then
-                  gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" \
-                    >/dev/null 2>&1 && echo "deleted cache $id (last used $ts)" \
-                    || echo "cache $id already gone (another run pruned it)"
-                fi
-              done
+            | { failed=0
+                while IFS=$'\t' read -r id ts; do
+                  [[ "$ts" < "$cutoff" ]] || continue
+                  if err=$(gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" 2>&1 >/dev/null); then
+                    echo "deleted cache $id (last used $ts)"
+                  elif grep -q "HTTP 404" <<< "$err"; then
+                    echo "cache $id already gone (another run pruned it)"
+                  else
+                    echo "::error::could not delete cache $id: $err"
+                    failed=1
+                  fi
+                done
+                exit "$failed"
+              }
           echo "prune complete"
