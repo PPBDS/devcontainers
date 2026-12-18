@@ -1007,7 +1007,7 @@ RUN R --vanilla -e 'for (p in c("pak", "httpgd")) if (!requireNamespace(p, quiet
 # ones removed in v1.3.9 have not come back as someone's dependency (if a
 # course package starts needing one, restore it on purpose: see the note at
 # the modeling install).
-RUN R --vanilla -e 'for (p in c("tidymodels", "randomForest", "ranger", "glmnet")) if (!requireNamespace(p, quietly = TRUE)) stop("modeling smoke test failed to load: ", p); back <- intersect(c("xgboost", "lightgbm", "catboost", "brms", "rstan"), rownames(installed.packages())); if (length(back)) stop("removed modeling packages are installed again: ", paste(back, collapse = ", ")); cat("modeling OK; heavy engines absent\n")'
+RUN R --vanilla -e 'for (p in c("tidymodels", "randomForest", "ranger", "glmnet")) if (!requireNamespace(p, quietly = TRUE)) stop("modeling smoke test failed to load: ", p); back <- intersect(c("xgboost", "lightgbm", "catboost", "bonsai", "brms", "rstan"), rownames(installed.packages())); if (length(back)) stop("removed modeling packages are installed again: ", paste(back, collapse = ", ")); cat("modeling OK; heavy engines absent\n")'
 
 # Inference/presentation smoke test: the primer book+tutorial packages must load.
 RUN R --vanilla -e 'for (p in c("gt", "marginaleffects", "patchwork", "easystats")) if (!requireNamespace(p, quietly = TRUE)) stop("inference/presentation smoke test failed to load: ", p)'
