@@ -312,7 +312,7 @@ RUN R -q -e 'install.packages("pak", repos = sprintf("https://r-lib.github.io/p/
 # is amd64-only (build.yml sets no platforms), so the x86_64 binary suffices. The
 # end-to-end fit smoke test near the bottom proves the engine actually works —
 # important, since we install it with --no-test-load.
-RUN R -q -e "options(repos = c(P3M = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}')); pak::pkg_install(c('tidymodels', 'bonsai', 'remotes', 'xgboost', 'lightgbm', 'randomForest', 'ranger', 'glmnet', 'brms', 'BH', 'RcppEigen', 'RcppParallel'))" \
+RUN R -q -e "options(repos = c(CRAN = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}')); pak::pkg_install(c('tidymodels', 'bonsai', 'remotes', 'xgboost', 'lightgbm', 'randomForest', 'ranger', 'glmnet', 'brms', 'BH', 'RcppEigen', 'RcppParallel'))" \
  && R -q -e 'remotes::install_url("https://github.com/catboost/catboost/releases/download/v1.2.10/catboost-R-linux-x86_64-1.2.10.tgz", INSTALL_opts = c("--no-multiarch", "--no-test-load", "--no-staged-install"))' \
  && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
 
@@ -330,7 +330,7 @@ RUN R -q -e "options(repos = c(P3M = 'https://packagemanager.posit.co/cran/__lin
 #   - patchwork       : ggplot composition ("p1 + p2")
 #   - easystats       : meta-package (parameters/performance/effectsize/see/…)
 #                       used across the tutorials
-RUN R -q -e "options(repos = c(P3M = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}')); pak::pkg_install(c('gt', 'marginaleffects', 'patchwork', 'easystats'))" \
+RUN R -q -e "options(repos = c(CRAN = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}')); pak::pkg_install(c('gt', 'marginaleffects', 'patchwork', 'easystats'))" \
  && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
 
 # Silence easystats' on-attach update nag. easystats' .onAttach queries CRAN
@@ -590,22 +590,31 @@ ARG COURSE_PKG_REFRESH=2026-11-04
 # snapshot is immutable. (The course packages themselves still come from
 # GitHub HEAD; only their CRAN dependencies are pinned to the snapshot.)
 #
-# IMAGE SIZE, this layer only: with upgrade = TRUE pak compiles from source
-# any dependency whose CRAN version is newer than the snapshot's binary
-# (duckdb 2.0.0 and arrow 26.0.0 in v1.3.7), and R's default flags include
-# -g, so those libraries carry their debug symbols: duckdb.so alone was
-# 1.17 GB. The find/strip pass removes debug symbols from every shared
-# library THIS RUN wrote (newer than the marker file), and only those:
-# rewriting a library from an earlier layer would ship it twice.
+# The snapshot repo MUST be named CRAN (in all three snapshot installs, here
+# and in the modeling and inference blocks). pak adds its own CRAN mirror,
+# cran.rstudio.com, whenever getOption("repos") has no entry called "CRAN",
+# and until v1.3.7 ours was called "P3M". With upgrade = TRUE pak then took
+# any NEWER source version from that live mirror over the snapshot's binary
+# and compiled it: 14 packages in v1.3.7, among them duckdb 2.0.0 (snapshot:
+# 1.5.6) and arrow 26.0.0 (25.0.1). duckdb alone added about an hour to the
+# build and, compiled with R's default -g, a 1.17 GB duckdb.so. So the step
+# was neither pinned nor reproducible. Named CRAN, the snapshot is the only
+# CRAN-type repo pak sees.
+#
+# IMAGE SIZE, this layer only: the find/strip pass removes debug symbols
+# from any large shared library THIS RUN compiled (newer than the marker
+# file), and only those: rewriting a library from an earlier layer would
+# ship it twice. With the snapshot named CRAN it should find nothing; it
+# stays for the day a dependency has no binary in the snapshot.
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
  && touch /tmp/.course-install-start \
- && R -q -e 'options(repos = c(P3M = "https://packagemanager.posit.co/cran/__linux__/noble/'"${P3M_SNAPSHOT}"'")); pak::pkg_install(c( \
+ && R -q -e 'options(repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/noble/'"${P3M_SNAPSHOT}"'")); pak::pkg_install(c( \
         "PPBDS/vscode.tutorials", \
         "PPBDS/misc.tutorials", \
         "PPBDS/ims.tutorials", \
         "PPBDS/primer.data" \
     ), upgrade = TRUE, dependencies = TRUE)' \
- && R -q -e 'options(repos = c(P3M = "https://packagemanager.posit.co/cran/__linux__/noble/'"${P3M_SNAPSHOT}"'")); pak::pkg_install("PPBDS/learnr2", upgrade = TRUE)' \
+ && R -q -e 'options(repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/noble/'"${P3M_SNAPSHOT}"'")); pak::pkg_install("PPBDS/learnr2", upgrade = TRUE)' \
  && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.course-install-start -size +5M -print -exec strip --strip-debug {} + \
  && rm -rf /tmp/.course-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 
@@ -616,10 +625,12 @@ RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
 # the Tutorials panel would start listing classic tutorials again.
 RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "ims.tutorials", "learnr2", "primer.data", "knitr", "rmarkdown")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p); if (requireNamespace("learnr", quietly = TRUE)) stop("learnr is installed but should not be: something pulled it back in (check the course packages and learnr2 dependencies)"); cat("course packages OK, learnr absent\n")'
 
-# Smoke test 1c: a duckdb query runs. duckdb's shared library is the largest
-# one the strip pass above touches; a load check would not prove it still
-# executes. Skipped if duckdb ever stops being a course dependency.
-RUN R --vanilla -e 'if (requireNamespace("duckdb", quietly = TRUE)) { con <- DBI::dbConnect(duckdb::duckdb()); x <- DBI::dbGetQuery(con, "select sum(i) as s from range(101) t(i)")$s; DBI::dbDisconnect(con, shutdown = TRUE); stopifnot(x == 5050); cat("duckdb query OK, duckdb.so", round(file.size(system.file("libs", "duckdb.so", package = "duckdb")) / 1e6), "MB\n") } else cat("duckdb not installed; skipped\n")'
+# Smoke test 1c: duckdb comes from the snapshot as a binary and runs a query.
+# The misc.tutorials r4ds tutorials ship .duckdb data files (storage version
+# 64, readable by every duckdb since 0.10). A version outside the snapshot
+# means pak reached a live CRAN mirror again (see "MUST be named CRAN").
+# Skipped if duckdb ever stops being a course dependency.
+RUN R --vanilla -e 'if (requireNamespace("duckdb", quietly = TRUE)) { con <- DBI::dbConnect(duckdb::duckdb()); x <- DBI::dbGetQuery(con, "select sum(i) as s from range(101) t(i)")$s; DBI::dbDisconnect(con, shutdown = TRUE); stopifnot(x == 5050); mb <- round(file.size(system.file("libs", "duckdb.so", package = "duckdb")) / 1e6); cat("duckdb", as.character(packageVersion("duckdb")), "query OK, duckdb.so", mb, "MB\n"); if (mb > 300) stop("duckdb.so is ", mb, " MB: it was compiled from source with debug symbols instead of installed as a snapshot binary") } else cat("duckdb not installed; skipped\n")'
 
 # Smoke test 1b: every Suggests of the course packages must load —
 # Suggests is the ships-to-students contract (see the install block
