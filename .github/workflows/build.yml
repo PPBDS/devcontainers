@@ -39,12 +39,22 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha
 
-      - name: Build and push
+      # Two steps, on purpose: build and push ONLY a candidate tag named for
+      # the commit (sha-<7 hex>), run the checks below against it, and give it
+      # the tags consumers pull (:latest, :X.Y.Z, :X.Y) in the last step, only
+      # if every check passed. Pushing all tags here would leave :latest or a
+      # release tag pointing at an image that then failed its label or size
+      # check (Copilot, PR #60).
+      - name: Candidate tag
+        id: candidate
+        run: echo "tag=${REGISTRY}/${IMAGE}:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push the candidate
         uses: docker/build-push-action@v7
         with:
           context: .
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ steps.candidate.outputs.tag }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -57,7 +67,7 @@ jobs:
       - name: Verify devcontainer.metadata label (no inherited extensions)
         run: |
           set -euo pipefail
-          tag="${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
+          tag="${{ steps.candidate.outputs.tag }}"
           docker buildx imagetools inspect "$tag" --format '{{json .Image}}' > /tmp/image.json
           python3 - <<'PY'
           import json
@@ -84,7 +94,7 @@ jobs:
           IMAGE_BUDGET_MB: "4000"
         run: |
           set -euo pipefail
-          tag="${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
+          tag="${{ steps.candidate.outputs.tag }}"
           docker buildx imagetools inspect "$tag" --raw > /tmp/index.json
           digest="$(python3 -c 'import json; d = json.load(open("/tmp/index.json")); print(next((m["digest"] for m in d.get("manifests", []) if m.get("platform", {}).get("architecture") == "amd64"), ""))')"
           if [ -n "$digest" ]; then
@@ -116,6 +126,22 @@ jobs:
               sys.exit(f"image is {total:,.0f} MB compressed, over the {budget:,.0f} MB budget")
           print("IMAGE SIZE WITHIN BUDGET")
           PY
+
+      # Every check passed: point the consumer-facing tags at the candidate.
+      # imagetools copies the manifest inside the registry; nothing rebuilds.
+      # On a branch validation build the only tag is the candidate itself.
+      - name: Promote the candidate to the release tags
+        env:
+          CANDIDATE: ${{ steps.candidate.outputs.tag }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r t; do
+            [ -n "$t" ] || continue
+            if [ "$t" = "$CANDIDATE" ]; then echo "candidate: $t"; continue; fi
+            docker buildx imagetools create -t "$t" "$CANDIDATE"
+            echo "promoted: $t"
+          done <<< "$TAGS"
 
   # Standing policy (David, 2026-08-08): keep only the caches used by the
   # last two builds; delete everything older. mode=max caching of a multi-GB
