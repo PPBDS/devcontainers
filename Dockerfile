@@ -82,29 +82,23 @@ RUN set -eu; arch="$(dpkg --print-architecture)"; \
     rm /tmp/gh.deb; \
     gh --version | grep -F "gh version ${GH_VERSION}"
 
-# AI coding-assistant CLIs. Five tools spanning several providers and billing
-# models (aider is itself multi-provider). Students choose which to use. The
-# recommended way to authenticate is to SIGN IN on first run with the matching
-# account (a flat-rate plan, not metered API calls); an API key supplied via
-# Codespaces user secrets (https://github.com/settings/codespaces) is the
+# AI coding-assistant CLIs: five tools across several providers; students
+# choose. All ship with NO credentials. Signing in on first run with the
+# matching account (a flat-rate plan) is the recommended path; an API key in
+# a Codespaces user secret (https://github.com/settings/codespaces) is the
 # fallback:
-#   - claude  (Claude Code, Anthropic)  — sign in with a Claude plan, or ANTHROPIC_API_KEY
-#   - codex   (Codex CLI, OpenAI)        — sign in with a ChatGPT plan, or `codex login`
-#   - agy     (Antigravity CLI, Google)  — sign in with a Google account, or ANTIGRAVITY_API_KEY
-#   - grok    (Grok Build, xAI)          — sign in with a SuperGrok / X Premium+ plan (`grok login`)
-#   - aider   (multi-provider)           — key-only: DeepSeek/OpenRouter/OpenAI/Anthropic
+#   - claude  (Claude Code, Anthropic) — a Claude plan, or ANTHROPIC_API_KEY
+#   - codex   (Codex CLI, OpenAI)      — a ChatGPT plan, or `codex login`
+#   - agy     (Antigravity CLI, Google)— a Google account, or GEMINI_API_KEY
+#                                        with "modelProvider": "gemini" in
+#                                        ~/.gemini/antigravity-cli/settings.json
+#   - grok    (Grok Build, xAI)        — a SuperGrok / X Premium+ plan
+#   - aider   (multi-provider)         — key-only: DeepSeek/OpenRouter/OpenAI/Anthropic
 #
-# NOTE: Google's Gemini CLI was REMOVED. Google EOL'd the consumer Gemini CLI
-# on 2026-06-18 — the free/sign-in path stopped serving requests — and pushed
-# everyone to Antigravity. The Google slot is now the Antigravity CLI (`agy`,
-# installed further below via Google's curl installer, alongside arf).
-#
-# Node hosts the npm-distributed CLIs (claude, codex, grok). We install from
-# NodeSource rather than apt: Ubuntu Noble ships Node 18.x, which is past end of
-# life — we want a current Node LTS for the npm CLIs. NodeSource gives us one
-# (pinned via NODE_MAJOR above). pipx installs aider into an isolated venv with
-# shims in /usr/local/bin (on every user's PATH), avoiding the PEP 668 lockout
-# on Noble's system Python.
+# Node hosts the npm CLIs (claude, codex, grok). It comes from NodeSource
+# because Ubuntu Noble ships Node 18, which is past end of life. pipx puts
+# aider in its own venv with a shim in /usr/local/bin, avoiding the PEP 668
+# lockout on Noble's system Python.
 ARG NODE_MAJOR=24
 RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
     && apt-get install -y --no-install-recommends \
@@ -188,17 +182,12 @@ RUN set -eux; \
     rm /tmp/quarto.deb; \
     quarto --version
 
-# Per-user installers, run as rstudio so their binaries land under
+# Per-user installers, run as rstudio so the binaries land under
 # /home/rstudio (arf in ~/.cargo/bin, agy in ~/.local/bin):
-#  - arf: Rust-based R console. Consumer devcontainer.json files reference it
-#    as r.consolePath (the vscode-R 3.0 name; r.rterm.linux is deprecated).
-#  - agy: Antigravity CLI, Google's terminal coding agent and the successor to
-#    the now-EOL'd Gemini CLI. NOTE: its installer offers NO version pin (always
-#    latest), so unlike every other tool here agy floats with each image
-#    rebuild. Accepted because there is no pin mechanism; the CLI smoke test
-#    below still fails the build if a future release breaks. Auth at runtime is
-#    Google sign-in (prints a URL + one-time code, works headless in Codespaces)
-#    or an ANTIGRAVITY_API_KEY from Google AI Studio.
+#  - arf: Rust-based R console; the launcher names it as r.consolePath.
+#  - agy: Antigravity CLI. Its installer offers NO version pin, so agy floats
+#    with each rebuild of this layer; the CLI smoke test near the bottom
+#    fails the build if a release breaks.
 ARG ARF_VERSION=0.6.0
 USER rstudio
 RUN curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
@@ -211,19 +200,6 @@ USER root
 # changes, only this Dockerfile needs updating, not every consumer.
 RUN ln -s /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
     && ln -s /home/rstudio/.local/bin/agy /usr/local/bin/agy
-
-# ---- (REMOVED in v1.1.7) vscode-R session-watcher shim for R >= 4.6 -------
-# v1.1.2–v1.1.6 appended a `.First` to Rprofile.site that fired vscode-R
-# 2.x's globalenv `.First.sys` shadow, because R 4.6 stopped calling it and
-# plots silently fell back to Rplots.pdf. vscode-R 3.0 no longer uses that
-# mechanism at all: its R_PROFILE_USER profile calls `sess::connect()`
-# directly (R/profile.R in the .vsix), so the shim had nothing to fire and
-# was deleted along with its `arf headless` smoke test. The replacement
-# contract is the `sess` bake below: sess must load, and its version must
-# be >= the one bundled in the baked vscode-R, or the extension prompts
-# every student to install it. If plots ever regress to PDFs again, check
-# THAT first (git history at this line has the old shim if 2.x ever returns).
-# -------------------------------------------------------------------------
 
 # ONE R PACKAGE REPOSITORY FOR THE WHOLE BUILD (since v1.3.8): the dated P3M
 # snapshot, P3M_SNAPSHOT. rocker's Rprofile.site points R at P3M "latest",
@@ -343,26 +319,21 @@ RUN out="$(R -q -e 'library(easystats); stopifnot(all(paste0("package:", c("effe
 # it, the build fails loudly here instead of students hitting a missing
 # graphics device at runtime.
 
-# Headless-container workarounds: any consumer (Codespaces, local Docker,
-# JetBrains Gateway) lacks a desktop, so anything that tries to open a
-# browser fails. BROWSER is a no-op (VS Code overrides it with its own
+# Headless container: there is no desktop, so anything that tries to open a
+# browser fails. BROWSER is a no-op here; VS Code overrides it with its own
 # helper inside integrated terminals, which is how R's browseURL() and
-# learnr2 reach the student's browser).
+# learnr2 reach the student's browser.
 #
-# xdg-open, however, is what tools in the EXTENSION HOST use — Live Server
-# opens its tab via the `opn` npm package, which runs xdg-open on Linux —
-# and until v1.2.10 it was a stub that exited silently. Consequence
-# (codespace-starter #74/#75): "Open with Live Server" never opened a tab
-# itself; the only tab students got came from the Codespaces port-forward
-# popup, which opens the port ROOT (a directory listing), and a second
-# click, with the port already forwarded, opened nothing at all. So the
-# stub now forwards the URL to the VS Code client — first through the
-# BROWSER helper the VS Code server exports into the extension host and
-# terminals (it wraps the remote `code --openExternal`, which also rewrites
-# localhost URLs to the forwarded address), then through `code` on PATH,
-# then by locating a server install (path contains the VS Code commit hash,
-# so globbed, newest first) — and stays a silent no-op when no VS Code
-# server is attached (image build, plain docker, JetBrains).
+# xdg-open is what tools in the EXTENSION HOST use: Live Server opens its tab
+# through the `opn` npm package, which runs xdg-open on Linux. A stub that
+# just exits means "Open with Live Server" never opens a tab
+# (codespace-starter #74/#75). So the stub forwards the URL to the VS Code
+# client: first through the BROWSER helper the VS Code server exports, then
+# through `code` on PATH, then by locating a server install. It stays a
+# silent no-op when no VS Code server is attached (image build, plain
+# docker, JetBrains). The launcher must also name this stub in
+# liveServer.settings.AdvanceCustomBrowserCmdLine: Live Server's default
+# launch never reaches xdg-open.
 RUN cat > /usr/local/bin/xdg-open <<'EOF' && chmod +x /usr/local/bin/xdg-open
 #!/bin/sh
 # PPBDS headless devcontainer: forward URLs to the VS Code client when a
@@ -465,10 +436,8 @@ ENV PKG_SYSREQS=false
 # rstudio in the staff group (plus the g+rwX hardening above).
 USER rstudio
 
-# Package-development R packages (the old dev image's payload). No
-# `upgrade = TRUE` here — these have stable, well-behaved binary builds in
-# P3M and haven't shown the ABI-mismatch failure mode in practice. The smoke
-# test below fails the build if that ever changes.
+# Package-development R packages, for the developers who work on PPBDS
+# packages in this image. The load check is the smoke test.
 RUN R -q -e 'pak::pkg_install(c("devtools", "pkgdown", "roxygen2", "testthat", "usethis"))' \
     && R --vanilla -e 'for (p in c("devtools", "pkgdown", "roxygen2", "testthat", "usethis")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)' \
     && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
@@ -667,24 +636,16 @@ RUN su rstudio -c "/opt/venv/bin/pip install --no-cache-dir --quiet cowsay" \
     && /opt/venv/bin/pip uninstall -y --quiet cowsay
 
 # Smoke test 3: Quarto renders a Python chunk through the jupyter engine,
-# driven entirely from the CLI. This is the student-facing Python path now
-# that codespace-starter dropped the VS Code Python extensions (2026-08-20,
-# to thin the Activity Bar): the claim was that nothing students actually do
-# depends on those extensions, and this test is that claim made falsifiable.
-# The chunk writes a file rather than checking rendered HTML, so the test
-# proves the chunk EXECUTED (with pandas importable) rather than merely that
-# quarto emitted a document. Runs as rstudio, like a student. NOT covered,
-# and deliberately gone with the extensions: the editor-side .ipynb UI, cell
-# run-buttons, and Python IntelliSense.
+# from the CLI, as rstudio. This is the student-facing Python path: the
+# launcher installs no Python editor extensions, and this test is the proof
+# that nothing students do depends on them. The chunk writes a file, so the
+# test shows the chunk EXECUTED with pandas importable, not merely that
+# quarto emitted a document.
 #
-# PATH is passed through explicitly because `su rstudio -c` RESETS it on
-# Debian (login.defs), dropping the /opt/venv/bin that this image's ENV puts
-# first — Quarto then falls back to the system python3, which has no jupyter
-# or yaml, and the render dies with "Jupyter is not available in this Python
-# installation" (build 32544605003). Students are unaffected: their terminals
-# inherit the container ENV. Same reason the pip test above uses an absolute
-# /opt/venv/bin path. The outer shell expands $PATH here, so the literal
-# venv-first path is what reaches rstudio.
+# PATH is passed through explicitly because `su rstudio -c` resets it
+# (login.defs), dropping /opt/venv/bin; Quarto would then find the system
+# python3, which has no jupyter. Students are unaffected: their terminals
+# inherit the container ENV.
 RUN mkdir -p /tmp/pysmoke \
  && printf '%s\n' \
       '---' \
@@ -720,52 +681,39 @@ RUN npm install -g @observablehq/framework@1.13.4 && observable --version \
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── VS Code extensions, baked (ours + the launcher's whole list) ─────────────
-# Pre-extracted into the VS Code server's extensions dir, so the editor loads
-# them from the very first window paint and installs NOTHING at attach.
-#  - Why bake rather than list them in devcontainer.json: that list installs
-#    from the Microsoft Marketplace at attach time — a network round trip on
-#    every launch, a ~30 s window where the Activity Bar is incomplete and an
-#    R terminal does not exist yet while the banner already says READY, and
-#    (for ours) a Marketplace that we don't publish to. Open VSX has all of
-#    them EXCEPT, reliably, vscode-R: its stable 3.2.2 (2026-10-26) was still
-#    absent from Open VSX on 2026-10-31 (3.2.1 and the 3.3.x pre-releases
-#    were there), which 404'd the v1.3.5 validation build. vscode-R is
-#    therefore fetched from its GitHub release asset (r-<ver>.vsix, attached
-#    to every release), the project's primary artifact. codespace-starter
-#    keeps its `extensions` list as well (vscode-R with its version): VS Code
-#    sees them installed and skips the install.
-#  - Why not a vsix install at attach time (tried, in welcome.sh): an
-#    extension installed into an already-running window doesn't surface its
-#    Activity Bar icon until the window reloads — bad first-run UX.
+# Pre-extracted into the VS Code server's extensions dir, so the editor
+# loads them from the first window paint and installs NOTHING at attach.
+#  - Why not list them in devcontainer.json only: that installs from the
+#    Microsoft Marketplace at attach, a round trip on every launch and about
+#    30 s in which the Activity Bar is incomplete and no R terminal exists
+#    while the banner already says READY. Ours (PPBDS.vscode-r-tutorials) is
+#    not on the Marketplace at all; we publish to Open VSX.
+#  - Why not a vsix install at attach: an extension installed into a running
+#    window shows no Activity Bar icon until the window reloads.
+# Sources: Open VSX, except vscode-R, whose stable releases Open VSX does not
+# carry reliably; it comes from its GitHub release asset (r-<ver>.vsix).
 # A .vsix is a zip with the payload under extension/; the dir name follows
-# VS Code's publisher.name-version convention (lowercased), which its scanner
-# picks up. NOTE: deliberate exception to "keep the image editor-agnostic" —
-# non-VS-Code consumers simply ignore ~/.vscode-remote. To ship a new version
-# of ours: publish to Open VSX by hand (`ovsx publish`), bump RT_EXT_VERSION
-# (top of file), release. For the others: bump the ARG, release, and bump the
-# matching pin in codespace-starter's extensions list in the same cycle.
-# The vscode-R .vsix is kept at /tmp/vscode-r-ext for the sess bake below.
+# VS Code's publisher.name-version convention, lowercased. Non-VS-Code
+# consumers simply ignore ~/.vscode-remote.
 #
-# PINNED against auto-update (since v1.3.4). A baked extension directory
-# alone leaves VS Code free to auto-update it after attach — which is how
-# vscode-R 3.2.1 replaced the baked 3.2.0 in every fresh Codespace on
-# 2026-10-24/25 (first prompting "installed sess does not match", then, once
-# 1.3.3 baked 3.2.1, exposing 3.2.1's own broken plot/help viewers: its ejs 7
-# bump compiled every template render to `(void 0)(…)`). The launcher's
-# `reditorsupport.r@3.2.0` pin does NOT prevent that: it only picks what to
-# install at create, and nothing installs because the dir is already there.
-# `extensions.autoUpdate` is application-scoped, so unsettable from the
-# launcher (same class as Workspace Trust). What VS Code does honour is the
-# per-extension `pinned` flag in the extensions directory's metadata file,
-# `extensions.json` (an installed-extension record per entry; auto-update
-# skips pinned ones — vscode extensionsWorkbenchService.ts). So the loop
-# writes that file for all seven baked extensions, with the Marketplace
-# uuid/publisher ids VS Code would have recorded itself (table below; the
-# file shape was copied from a live Codespace), and pinned: true. Updating
-# an extension is therefore ALWAYS an image release: bump the ARG here and,
-# for vscode-R, the launcher pin. Keep the case table in step with the loop.
-# vscode-R 3.2.2 (2026-10-26, baked since v1.3.5) restored the viewers
-# (REditorSupport/vscode-R#1910, commit b070c28); the 3.2.0 hold is over.
+# PINNED against auto-update. A baked directory alone leaves VS Code free to
+# auto-update the extension after attach, and `extensions.autoUpdate` is
+# application-scoped, so the launcher cannot turn it off. What VS Code does
+# honour is the per-extension `pinned` flag in the extensions directory's
+# metadata file, extensions.json, so the loop writes a record per extension
+# with the Marketplace uuid/publisher ids VS Code would have recorded itself
+# (the case table). The launcher's `reditorsupport.r@<version>` entry does
+# not do this: it only picks what to install at create, and nothing installs
+# because the directory is already there. Keep the case table in step with
+# the loop.
+#
+# Updating any extension is therefore an image release: bump the ARG here
+# and, for vscode-R, the launcher pin (keep the two in lockstep). vscode-R
+# bundles the `sess` R package, baked from this same .vsix in the next
+# block, which is why the vscode-R .vsix is kept at /tmp/vscode-r-ext. After
+# a vscode-R bump, check plot(1:10) AND ?mean in a fresh Codespace before
+# repinning: a stable release has shipped with both viewers broken (3.2.1).
+# To ship a new version of ours: `ovsx publish` by hand, bump RT_EXT_VERSION.
 ARG RT_EXT_VERSION=1.3.0
 ARG VSCODE_R_VERSION=3.2.2
 ARG R_SYNTAX_EXT_VERSION=0.1.5
@@ -832,22 +780,14 @@ PYSMOKE
 # ── sess: vscode-R 3.x's session bridge, baked from the SAME .vsix ───────────
 # vscode-R >= 3.0 talks to an R session through its bundled `sess` R package
 # (not on CRAN). A sess that does not match the bundle makes the extension
-# prompt "install sess?" at every R-terminal start — a prompt students must
-# never see — so sess is installed from the .vsix's own copy, which matches
-# by construction. The match contract changed in 3.2.0: the extension no
-# longer compares version numbers; at attach (R/attach_sess.R) it reads the
-# bundled DESCRIPTION's `Config/vscode-R/source-revision` (a git-tree hash)
-# and accepts any sess on .libPaths() whose DESCRIPTION carries the SAME
-# field (sess_find_source_library). R CMD INSTALL preserves custom
-# DESCRIPTION fields, so the site-library copy keeps it. Otherwise it asks
-# for consent and installs into its own managed library. The smoke test
-# below enforces revision equality, not version order.
-# The source dir moved inside the .vsix in 3.2.0 (extension/sess →
-# extension/dist/resources/sess; that broke the v1.2.9 build), so it is
-# located by its DESCRIPTION rather than hard-coded. Imports (processx,
-# later, jsonlite, rstudioapi) come from P3M first so R CMD INSTALL never
-# reaches for CRAN. Installed as rstudio into site-library like every other
-# R package here.
+# prompt "install sess?" at every R-terminal start, so sess is installed
+# from the .vsix's own copy. The match is by the DESCRIPTION field
+# `Config/vscode-R/source-revision` (a git-tree hash; R/attach_sess.R accepts
+# any sess on .libPaths() carrying the same value), not by version number;
+# R CMD INSTALL preserves the field and the smoke test enforces equality.
+# The source dir has moved inside the .vsix before, so it is located by its
+# DESCRIPTION. Its Imports come from the snapshot first, so R CMD INSTALL
+# never reaches for a repository itself.
 USER rstudio
 RUN set -eu; \
     sess_dir="$(dirname "$(find /tmp/vscode-r-ext/extension -path '*/sess/DESCRIPTION' | head -1)")"; \
@@ -862,25 +802,18 @@ USER root
 RUN rm -rf /tmp/vscode-r-ext
 # ─────────────────────────────────────────────────────────────────────────────
 
-# NOTE — no Workspace Trust pre-seed. v1.1.5 baked a user settings.json with
-# `security.workspace.trust.enabled: false` here; it was REMOVED in v1.1.6
-# because it never worked: every security.workspace.trust.* setting is
-# application-scoped, read only from the Codespaces web client's browser-side
-# user settings (vscode workspace.contribution.ts), so neither the image, nor
-# devcontainer.json, nor a script in the container can suppress the "Do you
-# trust the authors?" modal. (The 2026-08-22 "proof" was a folder already
-# trusted by a click, then reloaded.) Students click "Trust Folder &
-# Continue". Do not re-add anything on this path.
+# NOTE: no Workspace Trust pre-seed. Every security.workspace.trust.* setting
+# is application-scoped, read only from the web client's browser-side user
+# settings, so nothing in an image, a devcontainer.json or a container script
+# can suppress the "Do you trust the authors?" modal. Students click "Trust
+# Folder & Continue". Do not re-add anything on this path.
 
 # ── First-run terminal notice: EMPTY on purpose ─────────────────────────────
 # The devcontainers base prints this file once, in the first terminal of a
-# new Codespace (its bash.bashrc hook tests only that the file EXISTS; with
-# no file it falls back to GitHub's stock "Welcome to Codespaces" blurb —
-# hence an empty file rather than none). Until v1.1.6 it held a "setup is
-# still finishing, wait for the banner" notice that bridged the gap before
-# codespace-starter's postAttach terminal appeared. That gap is gone: the
-# ready banner now prints from ~/.bashrc in this same first terminal, the
-# instant it opens, so any text here would just sit above it as noise.
+# new Codespace. Its bash.bashrc hook tests only that the file EXISTS; with
+# no file it falls back to GitHub's stock "Welcome to Codespaces" blurb,
+# hence an empty file. The launcher prints its own ready banner from
+# ~/.bashrc in that same terminal, so any text here would sit above it.
 RUN : > /usr/local/etc/vscode-dev-containers/first-run-notice.txt
 
 # Smoke test: the file exists (so the stock blurb stays suppressed) and is
@@ -891,18 +824,15 @@ RUN test -f /usr/local/etc/vscode-dev-containers/first-run-notice.txt \
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── `quarto create` never opens a duplicate editor tab ───────────────────────
-# `quarto create` auto-opens the new project in the editor it is running
-# inside: it detects VS Code purely from TERM_PROGRAM == "vscode" and runs
-# `code <path>` with no reuse flag — which, in the Codespaces web client,
-# opens a SECOND browser tab of the same Codespace (quarto-cli create/cmd.ts
-# resolveEditor; verified 2026-09-17). `--no-open` prevents it. A blanket
-# alias is wrong (`render`/`preview`/`publish` reject unknown options), so a
-# bash FUNCTION appends `--no-open` only to `create`, and only when none of
-# `--open`, `--open=<editor>` or `--no-open` was given (Copilot, PR #35). Interactive shells only (/etc/bash.bashrc
-# is read by interactive non-login shells, i.e. VS Code terminals;
-# /etc/profile.d is NOT) — the Quarto VS Code extension execs the binary by
-# path and is unaffected. The tutorials show the flag explicitly anyway, so
-# this is a safety net, not magic they depend on.
+# `quarto create` opens the new project in the editor it runs inside: it
+# detects VS Code from TERM_PROGRAM == "vscode" and runs `code <path>` with
+# no reuse flag, which in the Codespaces web client opens a SECOND browser
+# tab of the same Codespace. `--no-open` prevents it. A blanket alias is
+# wrong (render/preview/publish reject unknown options), so a bash FUNCTION
+# appends `--no-open` only to `create`, and only when none of --open,
+# --open=<editor> or --no-open was given. Interactive shells only
+# (/etc/bash.bashrc); the Quarto VS Code extension execs the binary by path
+# and is unaffected.
 RUN cat >> /etc/bash.bashrc <<'EOF'
 
 # PPBDS: keep `quarto create` from opening a duplicate editor tab in Codespaces.
@@ -924,28 +854,20 @@ RUN bash -ic 'type quarto | grep -q "is a function" && quarto --version' \
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── devcontainer.metadata label: inherited extension lists REMOVED ──────────
-# The rocker base image carries an OCI label, `devcontainer.metadata`, that
-# the devcontainer tooling (and so the Codespaces client) MERGES into the
-# effective devcontainer config at attach — including `customizations.vscode.
-# extensions`. Inherited as-is, that label asked for two extensions on EVERY
-# account, students included (found 2026-10-05, incognito as davekane-student):
-#   - `RDebugger.r-debugger` (rocker's own devcontainer config): with vscode-R
-#     3.x present it triggers the "R Debugger still registers the legacy
-#     r.rpath.<platform> setting" warning once per Codespace — for everyone.
-#   - `REditorSupport.r` UNPINNED (rocker's r-rig feature): a standing request
-#     for the Marketplace's latest vscode-R, competing with codespace-starter's
-#     version pin — how a Codespace went 2.8.8 → 3.0.1 uninvited that morning.
-# We bake every extension we want (see the extension block above) and
-# codespace-starter declares the pins, so the label must contribute NONE.
-# A LABEL here REPLACES the inherited value. What is kept: the feature ids
-# (informational) and `remoteUser: rstudio` — that one is load-bearing, it is
-# what makes the Codespace run as rstudio. Dropped besides the extensions:
-# rocker's `r.rterm.linux: …/radian` (deprecated key, radian is not even
-# installed), `r.plot.useHttpgd` and `r.bracketedPaste` (the launcher sets
-# the 3.0 equivalents), and the r-rig `[r]` wordSeparators (moved to the
-# launcher's settings, where it is visible). build.yml verifies the pushed
-# image's label after every build. If the base image ever adds metadata we
-# want, add it here deliberately — never by inheritance.
+# The rocker base carries an OCI label, `devcontainer.metadata`, that the
+# devcontainer tooling (and so Codespaces) MERGES into the effective config
+# at attach, including `customizations.vscode.extensions`. Inherited as is,
+# it asks every account for two extensions: RDebugger.r-debugger (which,
+# next to vscode-R 3.x, raises a "legacy r.rpath setting" warning) and an
+# UNPINNED REditorSupport.r, a standing request for the Marketplace's latest
+# vscode-R that competes with the launcher's pin. We bake every extension we
+# want, so the label must contribute none. A LABEL here REPLACES the
+# inherited value. Kept: the feature ids (informational) and
+# `remoteUser: rstudio`, which is load-bearing: it is what makes the
+# Codespace run as rstudio. Dropped besides the extensions: rocker's editor
+# settings (the launcher sets the ones we want). build.yml verifies the
+# pushed image's label after every build. If the base ever adds metadata we
+# want, add it here deliberately, never by inheritance.
 LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-utils:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-rig:1\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-packages:1\"},{\"remoteUser\":\"rstudio\"}]"
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -1070,7 +992,7 @@ RUN set -eux; \
 
 # (c) Every course package's tutorials must be discoverable through learnr2,
 # the way the R Tutorials extension lists them (catches a broken tutorial
-# pkg). Was learnr::available_tutorials("tutorial.helpers") until v1.2.5.
+# package).
 RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro.modern")) { ts <- learnr2::available_tutorials(package = p); if (nrow(ts) == 0) stop("no tutorials found in ", p); cat("TUTORIALS OK:", p, nrow(ts), "\n") }'
 
 # (d) The R Tutorials extension's own listing call must work: it runs exactly

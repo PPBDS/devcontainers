@@ -118,7 +118,7 @@ jobs:
           PY
 
   # Standing policy (David, 2026-08-08): keep only the caches used by the
-  # last two builds; delete everything older. mode=max caching of a ~4.6 GB
+  # last two builds; delete everything older. mode=max caching of a multi-GB
   # image blows through the repo's 10 GB Actions-cache budget in two or three
   # builds, after which GitHub's LRU eviction thrashes layer caches
   # unpredictably. BuildKit blobs are content-addressed and shared across

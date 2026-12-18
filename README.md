@@ -62,7 +62,7 @@ Configure each key as a personal Codespaces secret so it appears as an environme
    | Secret name | Used by | Where to get it |
    |---|---|---|
    | `ANTHROPIC_API_KEY` | `claude` (or sign in instead) | https://console.anthropic.com |
-   | `ANTIGRAVITY_API_KEY` | `agy` (or sign in instead) | https://aistudio.google.com/apikey |
+   | `GEMINI_API_KEY` | `agy` (or sign in instead; the key also needs `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`) | https://aistudio.google.com/apikey |
    | `OPENAI_API_KEY` | `aider` → OpenAI models | https://platform.openai.com/api-keys |
    | `DEEPSEEK_API_KEY` | `aider` → DeepSeek directly | https://platform.deepseek.com |
    | `OPENROUTER_API_KEY` | `aider` → any model via OpenRouter | https://openrouter.ai/keys |
