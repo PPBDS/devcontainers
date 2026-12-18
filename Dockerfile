@@ -41,7 +41,7 @@ ENV OTEL_R_TRACES_EXPORTER=none
 # made rebuilds of the same tag day-dependent; a dated snapshot makes every
 # release reproducible. Bump this date (any recent date; P3M snapshots are
 # daily) when a release should pick up newer CRAN versions of those stacks.
-ARG P3M_SNAPSHOT=2026-10-03
+ARG P3M_SNAPSHOT=2026-12-17
 
 ARG QUARTO_VERSION=1.10.19
 # GitHub CLI. Pinned via the release .deb, NOT apt: the cli.github.com apt
@@ -281,6 +281,22 @@ RUN ln -s /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
 # THAT first (git history at this line has the old shim if 2.x ever returns).
 # -------------------------------------------------------------------------
 
+# ONE R PACKAGE REPOSITORY FOR THE WHOLE BUILD (since v1.3.8): the dated P3M
+# snapshot, P3M_SNAPSHOT. rocker's Rprofile.site points R at P3M "latest",
+# which floats; this rewrites that line for the duration of the build, so
+# every pak / install.packages call below resolves against the same immutable
+# snapshot with no per-call options(repos = ...). The last step of this file
+# puts "latest" back, so a student's own installs behave as they always have.
+# The entry must stay NAMED CRAN: pak adds its own live mirror
+# (cran.rstudio.com) whenever no repo has that name. Until v1.3.7 three
+# installs set a repo named "P3M" and the other five used "latest"; with
+# upgrade = TRUE pak then compiled 14 dependencies from newer live-CRAN
+# source (duckdb 2.0.0 took an hour and produced a 1.17 GB duckdb.so).
+# Bump P3M_SNAPSHOT to move every R package forward together.
+RUN sed -i "s#https://p3m.dev/cran/__linux__/noble/latest#https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}#" /usr/local/lib/R/etc/Rprofile.site \
+ && grep -q "CRAN = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}'" /usr/local/lib/R/etc/Rprofile.site \
+ && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(names(r), "CRAN"), grepl("/noble/[0-9]{4}-[0-9]{2}-[0-9]{2}$", r[["CRAN"]]))'
+
 # pak: fast parallel R package installer, used for every R install below.
 #
 # IMAGE SIZE: every RUN that calls pak ends by deleting what pak leaves
@@ -312,7 +328,7 @@ RUN R -q -e 'install.packages("pak", repos = sprintf("https://r-lib.github.io/p/
 # is amd64-only (build.yml sets no platforms), so the x86_64 binary suffices. The
 # end-to-end fit smoke test near the bottom proves the engine actually works —
 # important, since we install it with --no-test-load.
-RUN R -q -e "options(repos = c(CRAN = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}')); pak::pkg_install(c('tidymodels', 'bonsai', 'remotes', 'xgboost', 'lightgbm', 'randomForest', 'ranger', 'glmnet', 'brms', 'BH', 'RcppEigen', 'RcppParallel'))" \
+RUN R -q -e "pak::pkg_install(c('tidymodels', 'bonsai', 'remotes', 'xgboost', 'lightgbm', 'randomForest', 'ranger', 'glmnet', 'brms', 'BH', 'RcppEigen', 'RcppParallel'))" \
  && R -q -e 'remotes::install_url("https://github.com/catboost/catboost/releases/download/v1.2.10/catboost-R-linux-x86_64-1.2.10.tgz", INSTALL_opts = c("--no-multiarch", "--no-test-load", "--no-staged-install"))' \
  && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
 
@@ -330,7 +346,7 @@ RUN R -q -e "options(repos = c(CRAN = 'https://packagemanager.posit.co/cran/__li
 #   - patchwork       : ggplot composition ("p1 + p2")
 #   - easystats       : meta-package (parameters/performance/effectsize/see/…)
 #                       used across the tutorials
-RUN R -q -e "options(repos = c(CRAN = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}')); pak::pkg_install(c('gt', 'marginaleffects', 'patchwork', 'easystats'))" \
+RUN R -q -e "pak::pkg_install(c('gt', 'marginaleffects', 'patchwork', 'easystats'))" \
  && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
 
 # Silence easystats' on-attach update nag. easystats' .onAttach queries CRAN
@@ -512,149 +528,6 @@ RUN R -q -e 'pak::pkg_install(c("devtools", "pkgdown", "roxygen2", "testthat", "
     && R --vanilla -e 'for (p in c("devtools", "pkgdown", "roxygen2", "testthat", "usethis")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)' \
     && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 
-# Course R packages, all installed from GitHub source via pak so a fresh
-# image always tracks the latest commit on each package's default branch.
-# This matches PPBDS practice — the rest of the PPBDS ecosystem expects
-# the development version, not whatever an r-universe build cycle (or
-# CRAN) most recently blessed.
-#
-# (openintro.modern is the package and repo that was called ims.tutorials
-# until 2026-12-15.)
-# Since v1.2.5 the set is: vscode.tutorials, misc.tutorials, openintro.modern
-# (all Quarto tutorials on learnr2), learnr2 itself, and primer.data (the
-# data package the primer BOOK needs — PPBDS/primer's devcontainer runs on
-# this image). tutorial.helpers and primer.tutorials were DROPPED
-# (2026-10-08, David): their classic learnr .Rmd tutorials are retired for
-# students. learnr itself is GONE too since v1.2.6 (David, 2026-10-09):
-# every remaining course package is Quarto, and the R Tutorials extension
-# (>= 1.3.0) shows only the tutorials the installed packages can run. It
-# used to arrive only because learnr2 SUGGESTS it (for classic .Rmd
-# tutorials) and learnr2 was named in the dependencies = TRUE call — so
-# learnr2 is now installed in a separate call for its HARD dependencies
-# only. A smoke test below fails the build if learnr comes back.
-#
-# NONE of these are refreshed at Codespace create anymore (the live
-# at-create refresh was retired 2026-07-30; codespace-starter keeps the
-# recipe dormant in its devcontainer.json). All of them ship at whatever
-# versions this image baked; updates reach students via the next image
-# release + pin bump. If the dormant refresh is ever revived, the baked
-# copies keep it a quick single-package update (deps pre-installed) and
-# remain the fallback if GitHub is unreachable at create time.
-# (Install packages from their OWN repos, never as a subdir of a bigger one:
-# a "PPBDS/<repo>/<subdir>" spec downloads the whole repo tarball on every
-# build and every create — ~183 MB for a ~4 MB package, in 2026-07.)
-#
-# upgrade = TRUE forces pak to pull the latest version of every
-# transitive dep (learnr, knitr, rmarkdown, xfun, ...). Without this, a
-# binary dep built against a newer version of xfun than what rocker
-# shipped fails to load with "object 'attr' is not exported by
-# 'namespace:xfun'".
-#
-# dependencies = TRUE additionally installs each of the named packages'
-# Suggests (top-level only, not Suggests-of-Suggests). This is the
-# contract (2026-07): a tutorial package's Suggests list IS the set of
-# packages students need at tutorial runtime. Tutorials load them with
-# library() or reference them as tidymodels engine strings
-# (set_engine("LiblineaR")), so pak's hard-deps-only default left
-# students hitting install walls that those repos' all-Suggests CI
-# could not see (the katex incident, 2026-07). Keep Suggests curated
-# in those repos: every entry ships in this image. Smoke test 1b
-# below loads each one.
-# CACHE-BUST KNOB. Docker caches RUN layers by instruction text, so a rebuild
-# with no Dockerfile change reuses this layer and silently ships STALE course
-# packages — a course-package refresh release completed in 28 s as a full
-# cache hit (2026-07-27) and delivered bit-identical bits. Bump this date in
-# any release whose purpose is picking up new course-package commits from
-# GitHub HEAD; layers above stay cached, this one and everything after rebuild.
-#
-# learnr2 (PPBDS/learnr2, not on CRAN, no releases yet — floats on HEAD with
-# the course packages, same refresh knob) is what the R Tutorials VS Code
-# extension (RT_EXT_VERSION >= 1.1.0) calls to list and run tutorials:
-# learnr2::available_tutorials() and learnr2::run_tutorial(), which hands a
-# classic learnr tutorial to learnr. openintro.modern (added 2026-10-06, the
-# IMS companion course, built on learnr2) Imports it, but it is still named
-# here explicitly so the Tutorials panel works even if that ever changes.
-# learnr2 is ALWAYS the latest GitHub HEAD (David, 2026-10-07): it has no
-# releases, the course moves with it, and the pre-render step further down
-# needs its newest API (prerender_tutorials, 2026-10-07) — so every release
-# that should pick up learnr2 changes bumps COURSE_PKG_REFRESH below. (The
-# classic rstudio/learnr stays whatever CRAN/P3M ships; its GitHub dev
-# version has had no commits beyond CRAN 0.11.6 since 2025-11.) The knob
-# only has to CHANGE: a second refresh on the same day takes a suffix
-# (2026-10-07-2) — repeating the date would be a cache hit (v1.2.1).
-ARG COURSE_PKG_REFRESH=2026-11-04
-# Dependencies come from the DATED P3M snapshot (P3M_SNAPSHOT, like the
-# modeling and inference blocks), not the floating "latest" channel. The
-# floating channel is not atomic while P3M syncs a new CRAN release: on
-# 2026-10-07 its index still resolved renv to 1.3.0 while the 1.3.0 binary
-# had already been replaced by 1.3.1, so pak's download 404'd and, because
-# pak aborts on any single miss, the whole build failed twice in a row. A
-# snapshot is immutable. (The course packages themselves still come from
-# GitHub HEAD; only their CRAN dependencies are pinned to the snapshot.)
-#
-# The snapshot repo MUST be named CRAN (in all three snapshot installs, here
-# and in the modeling and inference blocks). pak adds its own CRAN mirror,
-# cran.rstudio.com, whenever getOption("repos") has no entry called "CRAN",
-# and until v1.3.7 ours was called "P3M". With upgrade = TRUE pak then took
-# any NEWER source version from that live mirror over the snapshot's binary
-# and compiled it: 14 packages in v1.3.7, among them duckdb 2.0.0 (snapshot:
-# 1.5.6) and arrow 26.0.0 (25.0.1). duckdb alone added about an hour to the
-# build and, compiled with R's default -g, a 1.17 GB duckdb.so. So the step
-# was neither pinned nor reproducible. Named CRAN, the snapshot is the only
-# CRAN-type repo pak sees.
-#
-# IMAGE SIZE, this layer only: the find/strip pass removes debug symbols
-# from any large shared library THIS RUN compiled (newer than the marker
-# file), and only those: rewriting a library from an earlier layer would
-# ship it twice. With the snapshot named CRAN it should find nothing; it
-# stays for the day a dependency has no binary in the snapshot.
-RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
- && touch /tmp/.course-install-start \
- && R -q -e 'options(repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/noble/'"${P3M_SNAPSHOT}"'")); pak::pkg_install(c( \
-        "PPBDS/vscode.tutorials", \
-        "PPBDS/misc.tutorials", \
-        "PPBDS/openintro.modern", \
-        "PPBDS/primer.data" \
-    ), upgrade = TRUE, dependencies = TRUE)' \
- && R -q -e 'options(repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/noble/'"${P3M_SNAPSHOT}"'")); pak::pkg_install("PPBDS/learnr2", upgrade = TRUE)' \
- && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.course-install-start -size +5M -print -exec strip --strip-debug {} + \
- && rm -rf /tmp/.course-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
-
-# Smoke test 1: every baked-in package and the knitr/rmarkdown chain must
-# all load. (The original learnr/xfun ABI mismatch failure would have been
-# caught here at build time.) And learnr must NOT be installed: nothing in
-# the course needs it, and if a future dependency quietly pulled it back,
-# the Tutorials panel would start listing classic tutorials again.
-RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro.modern", "learnr2", "primer.data", "knitr", "rmarkdown")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p); if (requireNamespace("learnr", quietly = TRUE)) stop("learnr is installed but should not be: something pulled it back in (check the course packages and learnr2 dependencies)"); cat("course packages OK, learnr absent\n")'
-
-# Smoke test 1c: duckdb comes from the snapshot as a binary and runs a query.
-# The misc.tutorials r4ds tutorials ship .duckdb data files (storage version
-# 64, readable by every duckdb since 0.10). A version outside the snapshot
-# means pak reached a live CRAN mirror again (see "MUST be named CRAN").
-# Skipped if duckdb ever stops being a course dependency.
-RUN R --vanilla -e 'if (requireNamespace("duckdb", quietly = TRUE)) { con <- DBI::dbConnect(duckdb::duckdb()); x <- DBI::dbGetQuery(con, "select sum(i) as s from range(101) t(i)")$s; DBI::dbDisconnect(con, shutdown = TRUE); stopifnot(x == 5050); mb <- round(file.size(system.file("libs", "duckdb.so", package = "duckdb")) / 1e6); cat("duckdb", as.character(packageVersion("duckdb")), "query OK, duckdb.so", mb, "MB\n"); if (mb > 300) stop("duckdb.so is ", mb, " MB: it was compiled from source with debug symbols instead of installed as a snapshot binary") } else cat("duckdb not installed; skipped\n")'
-
-# Smoke test 1b: every Suggests of the course packages must load —
-# Suggests is the ships-to-students contract (see the install block
-# above). Reads the lists from the installed DESCRIPTIONs, so it
-# self-maintains as those repos curate their Suggests.
-RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro.modern")) { s <- utils::packageDescription(p, fields = "Suggests"); if (is.na(s)) next; deps <- trimws(sub("[(].*", "", strsplit(s, ",")[[1]])); for (d in deps[nzchar(deps)]) if (!requireNamespace(d, quietly = TRUE)) stop("Suggests smoke test: ", d, " (suggested by ", p, ") failed to load") }'
-
-# Pre-render every Quarto tutorial (all three course packages and learnr2's own) into
-# the rstudio user's learnr2 render cache, ~/.cache/R/learnr2. Rendering one
-# of these takes 8-30 s on Codespaces hardware; learnr2::run_tutorial()
-# reuses a cached render for as long as the installed tutorial files and
-# the learnr2 version are unchanged, and both are baked into this image
-# right alongside the cache, so every student's first launch of every
-# tutorial is instant. Runs as rstudio (this whole section does) with HOME
-# pinned, because tools::R_user_dir() resolves the cache under $HOME and
-# the cache is only useful under the home the runtime user actually gets.
-# Doubles as a build-time check that every bundled Quarto tutorial renders.
-# Classic learnr (.Rmd) tutorials are Shiny apps with nothing to cache.
-RUN HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials()' \
- && test -f /home/rstudio/.cache/R/learnr2/learnr2/hello-learnr2/index.html \
- && echo "learnr2 pre-render OK"
-
 # Smoke test 2: rstudio can install a fresh package into site-library
 # without permission errors. Catches the "root-built image leaves
 # unwritable lock files" regression at build time instead of at
@@ -726,6 +599,40 @@ RUN R --vanilla -e 'library(magick); f <- tempfile(fileext = ".png"); image_writ
 # anim_save()) and the only proof the ffmpeg libraries actually link.
 RUN R --vanilla -e 'suppressPackageStartupMessages({library(ggplot2); library(gganimate)}); d <- data.frame(x = rep(1:3, 2), y = c(1, 2, 3, 3, 2, 1), t = rep(1:2, each = 3)); p <- ggplot(d, aes(x, y)) + geom_point() + transition_states(t); g <- tempfile(fileext = ".gif"); anim_save(g, animate(p, nframes = 4, fps = 2, width = 100, height = 100, renderer = gifski_renderer())); stopifnot(file.size(g) > 0); m <- tempfile(fileext = ".mp4"); anim_save(m, animate(p, nframes = 4, fps = 2, width = 100, height = 100, renderer = av_renderer())); stopifnot(file.size(m) > 0); cat("gganimate gif (gifski) + mp4 (av) OK\n")'
 
+# ── Course-package DEPENDENCIES (stable layer) ──────────────────────────────
+# The course packages change weekly; what they depend on (duckdb, arrow, sf,
+# the tidyverse upgrades, every Suggests entry) hardly ever does, and it is
+# by far the bigger download. So the dependencies are installed HERE, in a
+# layer that stays cached, and the course packages themselves are installed
+# in the LAST install step of this file (search "COURSE_PKG_REFRESH"). A
+# course-package refresh then rebuilds only that last step and the
+# pre-render, not the Python stack, the extensions and everything else that
+# used to sit below it (until v1.3.7 a refresh rebuilt about half the image).
+#
+# How: install the course packages with all their dependencies, then remove
+# the course packages again in the same RUN, so the layer holds only the
+# dependencies and nothing here needs a hand-kept list. A dependency a
+# course package adds later is simply installed by the last step; bump
+# COURSE_DEPS_REFRESH now and then to fold such additions back into this
+# layer (it rebuilds everything below it, so not on every release).
+#
+# upgrade = TRUE: bring the packages rocker installed up to the snapshot's
+# versions, so a binary built against a newer xfun (etc.) loads.
+# dependencies = TRUE: also each course package's Suggests (top level only).
+# That is the contract (2026-07): a tutorial package's Suggests list IS the
+# set of packages students need at tutorial runtime; smoke test 1b loads
+# every entry. openintro.modern was PPBDS/ims.tutorials until 2026-12-15.
+# The strip pass removes debug symbols from any large shared library this
+# RUN compiled itself (none expected while every dependency has a snapshot
+# binary), and only those: rewriting an earlier layer's file ships it twice.
+ARG COURSE_DEPS_REFRESH=2026-12-18
+RUN echo "course-dependency refresh: ${COURSE_DEPS_REFRESH}" \
+ && touch /tmp/.deps-install-start \
+ && R -q -e 'course <- c("vscode.tutorials", "misc.tutorials", "openintro.modern", "primer.data", "learnr2"); pak::pkg_install(c("PPBDS/vscode.tutorials", "PPBDS/misc.tutorials", "learnr2-tutorials/openintro.modern", "PPBDS/primer.data"), upgrade = TRUE, dependencies = TRUE); remove.packages(intersect(course, rownames(installed.packages())))' \
+ && R -q -e 'install.packages("learnr2"); stopifnot(requireNamespace("learnr2", quietly = TRUE))' \
+ && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.deps-install-start -size +5M -print -exec strip --strip-debug {} + \
+ && rm -rf /tmp/.deps-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
+
 USER root
 
 # ── Python data-science stack ────────────────────────────────────────────────
@@ -771,15 +678,20 @@ RUN uv venv --seed --python /usr/bin/python3 /opt/venv \
     && uv pip install --python /opt/venv/bin/python --no-cache -r /tmp/requirements.lock \
     && /opt/venv/bin/python -m ipykernel install --prefix /usr/local \
          --name python3 --display-name "Python (data science)" \
+    && rm -f /opt/venv/lib/python3.*/site-packages/imageio_ffmpeg/binaries/ffmpeg-* \
     && chgrp -R staff /opt/venv \
     && chmod -R g+w /opt/venv \
     && rm /tmp/requirements.lock /tmp/requirements.txt
+# IMAGEIO_FFMPEG_EXE: the imageio-ffmpeg wheel bundles its own 80 MB ffmpeg;
+# the apt ffmpeg is already installed, so the bundled copy is deleted above
+# (same RUN) and imageio is pointed at the system one. Smoke test 1 checks it.
 ENV PATH=/opt/venv/bin:$PATH \
-    RETICULATE_PYTHON=/opt/venv/bin/python
+    RETICULATE_PYTHON=/opt/venv/bin/python \
+    IMAGEIO_FFMPEG_EXE=/usr/bin/ffmpeg
 
 # Smoke test 1: the whole stack must import (catches a bad lock / ABI break at
 # build time instead of at a student's first import).
-RUN python -c "import numpy, pandas, matplotlib, seaborn, sklearn, statsmodels, ipykernel, plotly, altair, folium, itables, shiny, shinylive, PIL, skimage, imageio, imageio_ffmpeg; print('py-ds stack OK')"
+RUN python -c "import numpy, pandas, matplotlib, seaborn, sklearn, statsmodels, ipykernel, plotly, altair, folium, itables, shiny, shinylive, PIL, skimage, imageio, imageio_ffmpeg, subprocess; exe = imageio_ffmpeg.get_ffmpeg_exe(); assert exe == '/usr/bin/ffmpeg', exe; subprocess.run([exe, '-version'], check=True, capture_output=True); print('py-ds stack OK, imageio uses', exe)"
 
 # Smoke test 1b: images + animation end to end — a Pillow round trip, and a
 # matplotlib animation saved as GIF (PillowWriter) and MP4 (FFMpegWriter,
@@ -1085,6 +997,67 @@ RUN bash -ic 'type quarto | grep -q "is a function" && quarto --version' \
 LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-utils:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-rig:1\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-packages:1\"},{\"remoteUser\":\"rstudio\"}]"
 # ─────────────────────────────────────────────────────────────────────────────
 
+# ── Course packages (LAST install step: the one that changes) ───────────────
+# vscode.tutorials, misc.tutorials, openintro.modern (all Quarto tutorials on
+# learnr2) and primer.data (the data package the primer book needs), each
+# from the HEAD of its own GitHub repo. Their dependencies are already in
+# the image (the "Course-package DEPENDENCIES" layer above), so this step
+# takes a minute or two. Nothing is refreshed at Codespace create: students
+# get exactly what this step baked.
+#
+# CACHE-BUST KNOB. Docker caches a RUN by its text, so a rebuild with no
+# Dockerfile change reuses this layer and ships STALE course packages (a
+# "refresh" release once finished in 28 s as a full cache hit, 2026-07-27).
+# Bump COURSE_PKG_REFRESH in any release that should pick up new commits.
+# It only has to CHANGE: a second refresh on one day takes a suffix
+# (2026-10-07-2).
+#
+# learnr2 comes from CRAN, i.e. from the snapshot (since v1.3.8; it was
+# GitHub HEAD while it had no release). vscode.tutorials and misc.tutorials
+# still carry `Remotes: PPBDS/learnr2`, which makes pak install the GitHub
+# copy, so the install.packages() call afterwards puts the snapshot's CRAN
+# build back and smoke test 1 fails the build if a GitHub copy survives. To
+# move learnr2 forward, bump P3M_SNAPSHOT. learnr2 SUGGESTS classic learnr;
+# nothing here installs Suggests of learnr2, and smoke test 1 fails if
+# learnr comes back (the Tutorials panel would list classic tutorials).
+USER rstudio
+ARG COURSE_PKG_REFRESH=2026-12-18
+RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
+ && touch /tmp/.course-install-start \
+ && R -q -e 'pak::pkg_install(c("PPBDS/vscode.tutorials", "PPBDS/misc.tutorials", "learnr2-tutorials/openintro.modern", "PPBDS/primer.data"), upgrade = TRUE, dependencies = TRUE)' \
+ && R -q -e 'install.packages("learnr2")' \
+ && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.course-install-start -size +5M -print -exec strip --strip-debug {} + \
+ && rm -rf /tmp/.course-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
+
+# Smoke test 1: every course package and the knitr/rmarkdown chain load;
+# learnr2 is the CRAN build; classic learnr is absent.
+RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro.modern", "learnr2", "primer.data", "knitr", "rmarkdown")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p); d <- utils::packageDescription("learnr2"); if (identical(d$RemoteType, "github") || utils::packageVersion("learnr2") < "0.2.0") stop("learnr2 ", d$Version, " is not the CRAN build (RemoteType: ", d$RemoteType, ")"); if (requireNamespace("learnr", quietly = TRUE)) stop("learnr is installed but should not be: something pulled it back in (check the course packages and learnr2 dependencies)"); cat("course packages OK, learnr2", d$Version, "from CRAN, learnr absent\n")'
+
+# Smoke test 1b: every Suggests of the course packages loads. Read from the
+# installed DESCRIPTIONs, so it follows those repos as they curate Suggests.
+RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro.modern")) { s <- utils::packageDescription(p, fields = "Suggests"); if (is.na(s)) next; deps <- trimws(sub("[(].*", "", strsplit(s, ",")[[1]])); for (d in deps[nzchar(deps)]) if (!requireNamespace(d, quietly = TRUE)) stop("Suggests smoke test: ", d, " (suggested by ", p, ") failed to load") }'
+
+# Smoke test 1c: duckdb is a snapshot binary and runs a query. The
+# misc.tutorials r4ds tutorials ship .duckdb data files (storage version 64,
+# readable by every duckdb since 0.10). A duckdb.so over 300 MB means it was
+# compiled from source with debug symbols: pak reached a live CRAN mirror
+# again (see "ONE R PACKAGE REPOSITORY"). Skipped if duckdb is ever dropped.
+RUN R --vanilla -e 'if (requireNamespace("duckdb", quietly = TRUE)) { con <- DBI::dbConnect(duckdb::duckdb()); x <- DBI::dbGetQuery(con, "select sum(i) as s from range(101) t(i)")$s; DBI::dbDisconnect(con, shutdown = TRUE); stopifnot(x == 5050); mb <- round(file.size(system.file("libs", "duckdb.so", package = "duckdb")) / 1e6); cat("duckdb", as.character(packageVersion("duckdb")), "query OK, duckdb.so", mb, "MB\n"); if (mb > 300) stop("duckdb.so is ", mb, " MB: it was compiled from source with debug symbols instead of installed as a snapshot binary") } else cat("duckdb not installed; skipped\n")'
+
+# Pre-render every Quarto tutorial (the three course packages and learnr2's
+# own) into the rstudio user's render cache, ~/.cache/R/learnr2. A render
+# takes 8-30 s on Codespaces hardware; learnr2::run_tutorial() reuses a
+# cached one while the installed tutorial files and the learnr2 version are
+# unchanged, and both are baked right here, so every first launch is
+# instant. HOME is pinned because tools::R_user_dir() resolves the cache
+# under $HOME, and the cache is only useful under the runtime user's home.
+# Doubles as a build-time check that every bundled tutorial renders.
+RUN HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials()' \
+ && test -f /home/rstudio/.cache/R/learnr2/learnr2/hello-learnr2/index.html \
+ && echo "learnr2 pre-render OK"
+USER root
+# ─────────────────────────────────────────────────────────────────────────────
+
 # ── Image-wide smoke tests ───────────────────────────────────────────────────
 # R version guard: the base digest encodes the R version; this fails the
 # build if a digest bump ever changes the R minor version unnoticed (R minor
@@ -1152,6 +1125,14 @@ RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro
 # this (src/extension.ts) to fill the Tutorials panel. A learnr2 that loads
 # but cannot list vscode.tutorials means an empty panel for every student.
 RUN R --vanilla -e 'ts <- learnr2::available_tutorials(package = "vscode.tutorials"); stopifnot(is.data.frame(ts), nrow(ts) > 0); cat("LEARNR2 LISTING OK:", nrow(ts), "vscode.tutorials tutorials\n")'
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Runtime R repository: back to rocker's default ───────────────────────────
+# Undo the build-time snapshot setting (see "ONE R PACKAGE REPOSITORY"), so
+# install.packages() and pak in a student's Codespace resolve against P3M
+# "latest", exactly as before v1.3.8. Must stay AFTER every install above.
+RUN sed -i "s#https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}#https://p3m.dev/cran/__linux__/noble/latest#" /usr/local/lib/R/etc/Rprofile.site \
+ && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(unname(r), "https://p3m.dev/cran/__linux__/noble/latest"), identical(names(r), "CRAN"))'
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── Image-size guard ─────────────────────────────────────────────────────────
