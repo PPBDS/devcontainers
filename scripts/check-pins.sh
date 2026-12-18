@@ -76,7 +76,7 @@ done
 
 echo "== Course packages: GitHub commits since COURSE_PKG_REFRESH ($(arg COURSE_PKG_REFRESH))"
 since="$(arg COURSE_PKG_REFRESH | cut -c1-10)T00:00:00Z"
-for r in PPBDS/learnr2 PPBDS/vscode.tutorials PPBDS/misc.tutorials PPBDS/ims.tutorials PPBDS/primer.data; do
+for r in PPBDS/vscode.tutorials PPBDS/misc.tutorials learnr2-tutorials/openintro.modern PPBDS/primer.data; do
   n="$(gh api "repos/$r/commits?since=$since&per_page=100" --jq length 2>/dev/null || echo '?')"
   last="$(gh api "repos/$r/commits?per_page=1" --jq '.[0].commit.committer.date[:10]' 2>/dev/null || echo '?')"
   printf '  %-34s %s new commit(s), last %s\n' "$r" "$n" "$last"

@@ -27,7 +27,7 @@ Replace `X.Y.Z` with the latest tag from the [releases page](https://github.com/
 
 ## What's inside
 
-- **R** — the rocker/tidyverse foundation, the PPBDS course packages (`vscode.tutorials`, `misc.tutorials`, `ims.tutorials`, all Quarto tutorials on `learnr2`), `learnr2` itself (no classic `learnr`), `primer.data` (for the primer book), the `arf` console, Quarto, `httpgd`, and `pak`.
+- **R** — the rocker/tidyverse foundation, the PPBDS course packages (`vscode.tutorials`, `misc.tutorials`, `openintro.modern`, all Quarto tutorials on `learnr2`), `learnr2` itself (no classic `learnr`), `primer.data` (for the primer book), the `arf` console, Quarto, `httpgd`, and `pak`.
 - **Modeling** — `tidymodels` plus engines (`xgboost`, `lightgbm`, `catboost`, `randomForest`, `ranger`, `glmnet`, `bonsai`) and `brms` for Bayesian regression via Stan.
 - **Inference reporting & presentation** — `gt`, `marginaleffects`, `patchwork`, `easystats` (used throughout the primer book and tutorials).
 - **Mapping / census** — `sf` + `tidycensus` (with `tigris`) for census-tract maps, plus the [Kyle Walker](https://walker-data.com) toolkit: `mapgl` (token-free WebGL vector maps via MapLibre + CARTO styles), `crsuggest`, and `idbr`. Live census queries need a [free Census API key](https://api.census.gov/data/key_signup.html).
@@ -62,7 +62,7 @@ Configure each key as a personal Codespaces secret so it appears as an environme
    | Secret name | Used by | Where to get it |
    |---|---|---|
    | `ANTHROPIC_API_KEY` | `claude` (or sign in instead) | https://console.anthropic.com |
-   | `ANTIGRAVITY_API_KEY` | `agy` (or sign in instead) | https://aistudio.google.com/apikey |
+   | `GEMINI_API_KEY` | `agy` (or sign in instead; the key also needs `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`) | https://aistudio.google.com/apikey |
    | `OPENAI_API_KEY` | `aider` → OpenAI models | https://platform.openai.com/api-keys |
    | `DEEPSEEK_API_KEY` | `aider` → DeepSeek directly | https://platform.deepseek.com |
    | `OPENROUTER_API_KEY` | `aider` → any model via OpenRouter | https://openrouter.ai/keys |

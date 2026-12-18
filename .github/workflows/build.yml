@@ -53,7 +53,7 @@ jobs:
       # install extensions at attach (R Debugger; an unpinned vscode-R). The
       # Dockerfile overrides that label; this proves the PUSHED image carries
       # the override — a Dockerfile RUN cannot inspect its own labels. Reads
-      # the registry config via imagetools (no 4.6 GB pull).
+      # the registry config via imagetools (no pull).
       - name: Verify devcontainer.metadata label (no inherited extensions)
         run: |
           set -euo pipefail
@@ -72,8 +72,53 @@ jobs:
           print("DEVCONTAINER METADATA LABEL OK")
           PY
 
+      # Size report and budget. v1.3.7 shipped 8.2 GB compressed (17.9 GB
+      # unpacked) and nobody noticed until 32 GB Codespaces machines ran out
+      # of disk pulling it; 6.5 GB of that was install debris. This reads the
+      # pushed manifest (no pull), writes the ten largest layers with the
+      # instruction that made each to the job summary, and FAILS the build
+      # when the compressed total passes the budget. Raising IMAGE_BUDGET_MB
+      # is a deliberate edit: say in the commit what the extra space buys.
+      - name: Image size report and budget
+        env:
+          IMAGE_BUDGET_MB: "4000"
+        run: |
+          set -euo pipefail
+          tag="${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
+          docker buildx imagetools inspect "$tag" --raw > /tmp/index.json
+          digest="$(python3 -c 'import json; d = json.load(open("/tmp/index.json")); print(next((m["digest"] for m in d.get("manifests", []) if m.get("platform", {}).get("architecture") == "amd64"), ""))')"
+          if [ -n "$digest" ]; then
+            docker buildx imagetools inspect "${tag%:*}@${digest}" --raw > /tmp/manifest.json
+          else
+            cp /tmp/index.json /tmp/manifest.json
+          fi
+          python3 - <<'PY'
+          import json, os, re, sys
+          layers = json.load(open("/tmp/manifest.json"))["layers"]
+          d = json.load(open("/tmp/image.json"))
+          cfg = d if "history" in d else next((v for v in d.values() if isinstance(v, dict) and "history" in v), {})
+          hist = [h for h in cfg.get("history", []) if not h.get("empty_layer")]
+          total = sum(l["size"] for l in layers) / 1e6
+          budget = float(os.environ["IMAGE_BUDGET_MB"])
+          lines = [f"### Image size: {total:,.0f} MB compressed in {len(layers)} layers (budget {budget:,.0f} MB)", "",
+                   "| MB | layer | instruction |", "|---:|---:|---|"]
+          if len(hist) == len(layers):
+              rows = sorted(zip(layers, hist, range(len(layers))), key=lambda r: -r[0]["size"])[:10]
+              for l, h, i in rows:
+                  c = re.sub(r"\s+", " ", h.get("created_by", ""))
+                  c = re.sub(r"^RUN \|\d+ .*? /bin/sh -c ", "RUN ", c).replace("|", "\\|")
+                  lines.append(f"| {l['size'] / 1e6:,.0f} | {i} | `{c[:140]}` |")
+          text = "\n".join(lines)
+          print(text)
+          with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a") as f:
+              f.write(text + "\n")
+          if total > budget:
+              sys.exit(f"image is {total:,.0f} MB compressed, over the {budget:,.0f} MB budget")
+          print("IMAGE SIZE WITHIN BUDGET")
+          PY
+
   # Standing policy (David, 2026-08-08): keep only the caches used by the
-  # last two builds; delete everything older. mode=max caching of a ~4.6 GB
+  # last two builds; delete everything older. mode=max caching of a multi-GB
   # image blows through the repo's 10 GB Actions-cache budget in two or three
   # builds, after which GitHub's LRU eviction thrashes layer caches
   # unpredictably. BuildKit blobs are content-addressed and shared across
