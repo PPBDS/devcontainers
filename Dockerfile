@@ -2,96 +2,30 @@
 #
 # THE PPBDS devcontainer image — ghcr.io/ppbds/devcontainer.
 #
-# One image for everyone: students taking the course (launched via
-# PPBDS/codespace-starter) AND developers working on PPBDS packages
-# (PPBDS/primer etc.). It replaced the old base/dev/student trio in v1.0.0 —
-# the dev image's delta (qpdf + five R packages) was a rounding error against
-# the full image, and the split cost more in CI plumbing and cross-image
-# permission bugs than it saved. The old images remain on GHCR at their final
-# tags but receive no new versions.
+# One image for everyone: students (launched via PPBDS/codespace-starter) and
+# developers working on PPBDS packages (PPBDS/primer).
 #
-# Layer order matters and mirrors the old base → dev → student layering:
-# system libs and CLIs first (root), R stacks next (root, then hardened),
-# then course packages and per-user installs (rstudio), then Python/JS
-# (root), then the end-to-end smoke tests.
+# Order: system libraries and CLIs (root); the R stacks (root, then hardened,
+# then as rstudio); Python, Observable and the VS Code extensions; and LAST
+# the course packages, the one part that changes every week.
+#
+# Each version ARG is declared just above the step that uses it, not up
+# here. An ARG invalidates the build cache of every RUN below its
+# declaration, so a pin declared at the top turns any bump into a full
+# rebuild (until v1.3.7 they all were). scripts/check-pins.sh lists them.
 
 # Pinned by digest. The :4.6 tag floats as Rocker patches the image; the
-# digest freezes us at a known build. To bump: pull :4.6 fresh, copy the
-# new digest in, commit deliberately. Do not switch to :4.6 unpinned.
-# R version note: this base is R 4.6.1 on ubuntu:noble (verified from the
-# image config, 2026-08-09, before the 4.5 → 4.6 migration in v1.1.0; P3M
-# noble binaries for R 4.6 were confirmed mature at the same time). The
-# R-version smoke test near the bottom fails the build if a digest bump
-# ever changes the R minor version unnoticed.
+# digest freezes us at a known build (R 4.6.1 on ubuntu:noble). To bump: pull
+# :4.6 fresh, copy the new digest in, commit deliberately. The R-version
+# smoke test near the bottom fails the build if a bump changes the R minor
+# version unnoticed.
 FROM ghcr.io/rocker-org/devcontainer/tidyverse:4.6@sha256:3a9ecbed900f17da528cdb17c3ddc43045fc9b4be7dbd8c61cb7b8a6439bfa6b
 
-# Silence R's OpenTelemetry layer, image-wide and from the first R call.
-# shiny/knitr/promises import `otel`, and in the image build every quarto
-# render and learnr call printed a red "OpenTelemetry error: there is no
-# package called 'otelsdk'" (17× per build since at least v1.1.5): something
-# in the build environment names an exporter, otel then tries to load
-# otelsdk, which is not baked. The R-specific variable wins over the generic
-# OTEL_TRACES_EXPORTER, and "none" selects the no-op provider — the same
-# thing otel does when nothing is set. Nobody here wants traces. (Sat lower
-# in the file in v1.1.7, so one early step still printed it.)
+# Silence R's OpenTelemetry layer. shiny/knitr/promises import `otel`, and
+# without this every quarto render and learnr2 call in the build prints a red
+# "OpenTelemetry error: there is no package called 'otelsdk'". "none" selects
+# the no-op provider; nobody here wants traces.
 ENV OTEL_R_TRACES_EXPORTER=none
-
-# Dated P3M snapshot for the R stacks we take NEWER than rocker's frozen
-# repo (modeling + inference/presentation blocks below). Was "latest", which
-# made rebuilds of the same tag day-dependent; a dated snapshot makes every
-# release reproducible. Bump this date (any recent date; P3M snapshots are
-# daily) when a release should pick up newer CRAN versions of those stacks.
-ARG P3M_SNAPSHOT=2026-12-17
-
-ARG QUARTO_VERSION=1.10.19
-# GitHub CLI. Pinned via the release .deb, NOT apt: the cli.github.com apt
-# repo serves exactly ONE version (the current one), so an apt pin like
-# `gh=2.102.0` would fail the build the day the next gh ships. Unpinned until
-# v1.1.6, which is how v1.1.5 silently picked up a gh whose `auth login`
-# tried to use the clipboard (the "No clipboard utilities available" warning
-# connect-repo now suppresses with --clipboard=false).
-ARG GH_VERSION=2.103.2
-# (arf was wrongly suspected of the 2026-08 Rplots.pdf regression and briefly
-# rolled back to 0.3.4 on a branch; exonerated by a version matrix — the real
-# culprit is R 4.6's startup no longer calling a globalenv .First.sys
-# override. See the .First shim + smoke test after the arf install.)
-ARG ARF_VERSION=0.6.0
-ARG NODE_MAJOR=24
-
-# AI CLI versions. Pinned so builds are reproducible and the baked version
-# doesn't silently drift behind the registry. Bump deliberately, like
-# Quarto/arf. (Antigravity CLI is the exception — its installer offers no
-# version pin, so `agy` floats; see the agy install block below.)
-ARG CLAUDE_CODE_VERSION=2.1.310
-ARG CODEX_VERSION=0.164.0
-ARG GROK_VERSION=1.0.70
-# aider is pip-distributed; pinned like the npm CLIs (it floated unpinned
-# until v1.0.8 — the one exception with a pin mechanism available).
-ARG AIDER_VERSION=0.86.2
-
-# VS Code extensions baked into the image from Open VSX (see the extension
-# block near the bottom). ALL of the student-facing extensions are baked
-# since v1.1.7, not just ours, so nothing installs at attach: the Activity
-# Bar is complete from first paint and the "YOUR CODESPACE IS READY" banner
-# is literally true. Bump deliberately; a bump is an image release.
-#  - PPBDS.vscode-r-tutorials: ours. 1.1.0+ lists and runs tutorials through
-#    the learnr2 R package (baked with the course packages — bump together).
-#    1.2.0+ can close VS Code's Welcome tab at startup (launcher setting
-#    rTutorials.closeWelcomeOnStartup).
-#  - REditorSupport.r (vscode-R) 3.x + its hard dependency r-syntax. 3.0
-#    replaced the file-watcher session hookup with the bundled `sess` R
-#    package, which is baked from this exact .vsix (see the sess block) so
-#    students never see the "install sess?" prompt. codespace-starter pins
-#    the SAME version in its extensions list — keep the two in lockstep.
-#  - quarto, Live Server, PDF viewer, Rainbow CSV: the rest of the launcher's
-#    list.
-ARG RT_EXT_VERSION=1.3.0
-ARG VSCODE_R_VERSION=3.2.2
-ARG R_SYNTAX_EXT_VERSION=0.1.5
-ARG QUARTO_EXT_VERSION=1.139.0
-ARG LIVESERVER_EXT_VERSION=5.7.10
-ARG PDF_EXT_VERSION=1.2.2
-ARG RAINBOW_CSV_EXT_VERSION=3.24.1
 
 # System libraries needed by the R stacks below.
 #  - Geospatial: sf, terra, etc.
@@ -137,11 +71,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-# GitHub CLI, pinned (GH_VERSION) from the release .deb — see the ARG for why
-# not the apt repo. dpkg --print-architecture keeps it arch-portable like the
-# Quarto install below. The version check is the smoke test.
-RUN arch="$(dpkg --print-architecture)"; \
-    curl -fsSL -o /tmp/gh.deb \
+# GitHub CLI, pinned from the release .deb, NOT apt: the cli.github.com apt
+# repo serves exactly one version (the current one), so an apt pin would fail
+# the build the day the next gh ships. The version check is the smoke test.
+ARG GH_VERSION=2.103.2
+RUN set -eu; arch="$(dpkg --print-architecture)"; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/gh.deb \
         "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.deb"; \
     dpkg -i /tmp/gh.deb; \
     rm /tmp/gh.deb; \
@@ -170,7 +105,8 @@ RUN arch="$(dpkg --print-architecture)"; \
 # (pinned via NODE_MAJOR above). pipx installs aider into an isolated venv with
 # shims in /usr/local/bin (on every user's PATH), avoiding the PEP 668 lockout
 # on Noble's system Python.
-RUN curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
+ARG NODE_MAJOR=24
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
     && apt-get install -y --no-install-recommends \
         nodejs \
         pipx \
@@ -215,6 +151,12 @@ ENV PIPX_HOME=/opt/pipx \
 # writes to the installing user's home. The `grok` command is a symlink to
 # the copy inside the npm package, and students cannot read /root anyway.
 
+# AI CLI versions, pinned so the baked versions cannot drift; bump
+# deliberately. (agy is the exception: its installer has no version pin.)
+ARG CLAUDE_CODE_VERSION=2.1.310
+ARG CODEX_VERSION=0.164.0
+ARG GROK_VERSION=1.0.70
+ARG AIDER_VERSION=0.86.2
 RUN npm install -g \
         "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
         "@openai/codex@${CODEX_VERSION}" \
@@ -237,9 +179,10 @@ RUN install -d -o rstudio -g rstudio /home/rstudio/.codex \
 
 # Quarto. Use dpkg --print-architecture so the same Dockerfile works on
 # amd64 and arm64 builders.
+ARG QUARTO_VERSION=1.10.19
 RUN set -eux; \
     arch="$(dpkg --print-architecture)"; \
-    curl -fsSL -o /tmp/quarto.deb \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/quarto.deb \
         "https://github.com/quarto-dev/quarto-cli/releases/download/v${QUARTO_VERSION}/quarto-${QUARTO_VERSION}-linux-${arch}.deb"; \
     dpkg -i /tmp/quarto.deb; \
     rm /tmp/quarto.deb; \
@@ -256,8 +199,9 @@ RUN set -eux; \
 #    below still fails the build if a future release breaks. Auth at runtime is
 #    Google sign-in (prints a URL + one-time code, works headless in Codespaces)
 #    or an ANTIGRAVITY_API_KEY from Google AI Studio.
+ARG ARF_VERSION=0.6.0
 USER rstudio
-RUN curl --proto '=https' --tlsv1.2 -fsSL \
+RUN curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
         "https://github.com/eitsupi/arf/releases/download/v${ARF_VERSION}/arf-console-installer.sh" | sh
 RUN curl -fsSL https://antigravity.google/cli/install.sh | bash
 USER root
@@ -293,6 +237,7 @@ RUN ln -s /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
 # upgrade = TRUE pak then compiled 14 dependencies from newer live-CRAN
 # source (duckdb 2.0.0 took an hour and produced a 1.17 GB duckdb.so).
 # Bump P3M_SNAPSHOT to move every R package forward together.
+ARG P3M_SNAPSHOT=2026-12-17
 RUN sed -i "s#https://p3m.dev/cran/__linux__/noble/latest#https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}#" /usr/local/lib/R/etc/Rprofile.site \
  && grep -q "CRAN = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}'" /usr/local/lib/R/etc/Rprofile.site \
  && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(names(r), "CRAN"), grepl("/noble/[0-9]{4}-[0-9]{2}-[0-9]{2}$", r[["CRAN"]]))'
@@ -821,6 +766,13 @@ RUN npm install -g @observablehq/framework@1.13.4 && observable --version \
 # for vscode-R, the launcher pin. Keep the case table in step with the loop.
 # vscode-R 3.2.2 (2026-10-26, baked since v1.3.5) restored the viewers
 # (REditorSupport/vscode-R#1910, commit b070c28); the 3.2.0 hold is over.
+ARG RT_EXT_VERSION=1.3.0
+ARG VSCODE_R_VERSION=3.2.2
+ARG R_SYNTAX_EXT_VERSION=0.1.5
+ARG QUARTO_EXT_VERSION=1.139.0
+ARG LIVESERVER_EXT_VERSION=5.7.10
+ARG PDF_EXT_VERSION=1.2.2
+ARG RAINBOW_CSV_EXT_VERSION=3.24.1
 RUN set -eux; \
     for spec in \
         "PPBDS/vscode-r-tutorials/${RT_EXT_VERSION}" \
@@ -835,7 +787,7 @@ RUN set -eux; \
         url="https://open-vsx.org/api/${pub}/${name}/${ver}/file/${pub}.${name}-${ver}.vsix"; \
         if [ "$pub.$name" = "REditorSupport.r" ]; then url="https://github.com/REditorSupport/vscode-R/releases/download/v${ver}/r-${ver}.vsix"; fi; \
         dest="/home/rstudio/.vscode-remote/extensions/$(printf '%s.%s-%s' "$pub" "$name" "$ver" | tr '[:upper:]' '[:lower:]')"; \
-        curl -fsSL -o /tmp/ext.vsix "$url"; \
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/ext.vsix "$url"; \
         rm -rf /tmp/ext; python3 -m zipfile -e /tmp/ext.vsix /tmp/ext; \
         mkdir -p "$dest"; cp -R /tmp/ext/extension/. "$dest/"; \
         test -f "$dest/package.json"; \
