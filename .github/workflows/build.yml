@@ -91,7 +91,7 @@ jobs:
       # is a deliberate edit: say in the commit what the extra space buys.
       - name: Image size report and budget
         env:
-          IMAGE_BUDGET_MB: "4000"
+          IMAGE_BUDGET_MB: "3500"
         run: |
           set -euo pipefail
           tag="${{ steps.candidate.outputs.tag }}"
@@ -181,7 +181,8 @@ jobs:
             | while IFS=$'\t' read -r id ts; do
                 if [[ "$ts" < "$cutoff" ]]; then
                   gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" \
-                    >/dev/null && echo "deleted cache $id (last used $ts)"
+                    >/dev/null 2>&1 && echo "deleted cache $id (last used $ts)" \
+                    || echo "cache $id already gone (another run pruned it)"
                 fi
               done
           echo "prune complete"
