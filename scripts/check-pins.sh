@@ -35,11 +35,11 @@ ovsx_latest() { curl -fsSL "https://open-vsx.org/api/$1" | json 'd["version"]' 2
 
 echo "== Base image (digest-pinned; a differing digest means Rocker rebuilt :4.6)"
 pinned_digest="$(grep -oE '^FROM .*@sha256:[0-9a-f]+' "$dockerfile" | grep -oE 'sha256:[0-9a-f]+')"
-tok="$(curl -fsSL 'https://ghcr.io/token?scope=repository:rocker-org/devcontainer/tidyverse:pull' | json 'd["token"]')"
+tok="$(curl -fsSL 'https://ghcr.io/token?scope=repository:rocker-org/devcontainer/r-ver:pull' | json 'd["token"]')"
 cur_digest="$(curl -fsSI -H "Authorization: Bearer $tok" \
   -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
-  https://ghcr.io/v2/rocker-org/devcontainer/tidyverse/manifests/4.6 | tr -d '\r' | awk 'tolower($1)=="docker-content-digest:"{print $2}')"
-row "rocker tidyverse:4.6" "${pinned_digest:7:12}" "${cur_digest:7:12}"
+  https://ghcr.io/v2/rocker-org/devcontainer/r-ver/manifests/4.6 | tr -d '\r' | awk 'tolower($1)=="docker-content-digest:"{print $2}')"
+row "rocker r-ver:4.6" "${pinned_digest:7:12}" "${cur_digest:7:12}"
 
 echo "== System tools (Dockerfile ARGs)"
 row "gh"            "$(arg GH_VERSION)"      "$(gh_latest cli/cli)"
@@ -49,11 +49,14 @@ row "uv (COPY --from)" "$(grep -oE 'astral-sh/uv:[0-9.]+' "$dockerfile" | cut -d
 row "catboost (install_url)" "$(grep -oE 'catboost/releases/download/v[0-9.]+' "$dockerfile" | grep -oE '[0-9.]+$')" "$(gh_latest catboost/catboost)"
 row "node major (vs newest LTS line)" "$(arg NODE_MAJOR)" "$(curl -fsSL https://nodejs.org/dist/index.json | json 'next(v["version"] for v in d if v["lts"]).lstrip("v").split(".")[0]' 2>/dev/null || echo '?')"
 
-echo "== AI CLIs (agy has no pin and floats by design)"
+echo "== AI CLIs"
 row "claude-code"   "$(arg CLAUDE_CODE_VERSION)" "$(npm_latest @anthropic-ai/claude-code)"
 row "codex"         "$(arg CODEX_VERSION)"       "$(npm_latest @openai/codex)"
 row "grok"          "$(arg GROK_VERSION)"        "$(npm_latest @xai-official/grok)"
 row "aider"         "$(arg AIDER_VERSION)"       "$(pypi_latest aider-chat)"
+# agy: no package registry; Google's installer reads this manifest. A bump
+# needs AGY_VERSION, AGY_BUILD and AGY_SHA512 from it (see the Dockerfile).
+row "agy"           "$(arg AGY_VERSION)"         "$(curl -fsSL https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json | json 'd["version"]' 2>/dev/null || echo '?')"
 row "observable framework" "$(grep -oE '@observablehq/framework@[0-9.]+' "$dockerfile" | cut -d@ -f3)" "$(npm_latest @observablehq/framework)"
 
 echo "== VS Code extensions (Open VSX; vscode-R against its newest STABLE GitHub release)"

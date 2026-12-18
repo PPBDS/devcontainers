@@ -14,12 +14,19 @@
 # declaration, so a pin declared at the top turns any bump into a full
 # rebuild (until v1.3.7 they all were). scripts/check-pins.sh lists them.
 
-# Pinned by digest. The :4.6 tag floats as Rocker patches the image; the
-# digest freezes us at a known build (R 4.6.1 on ubuntu:noble). To bump: pull
-# :4.6 fresh, copy the new digest in, commit deliberately. The R-version
+# Base: Rocker's r-ver devcontainer image (R, a C/C++ toolchain, the rstudio
+# user in group staff, pandoc, pak, devtools, httpgd, arf), pinned by digest:
+# R 4.6.2 on Ubuntu 26.04 ("resolute"). The :4.6 tag floats as Rocker
+# rebuilds; the digest freezes us at a known build. To bump: read the index
+# digest of :4.6 from GHCR, copy it in, commit deliberately. The R-version
 # smoke test near the bottom fails the build if a bump changes the R minor
 # version unnoticed.
-FROM ghcr.io/rocker-org/devcontainer/tidyverse:4.6@sha256:3a9ecbed900f17da528cdb17c3ddc43045fc9b4be7dbd8c61cb7b8a6439bfa6b
+#
+# Until v1.3.8 the base was rocker's `tidyverse` devcontainer image (R 4.6.1
+# on Ubuntu 24.04), which also carries RStudio Server: 1.5 GB unpacked that
+# nothing in a Codespace uses. r-ver has no RStudio and no tidyverse; the
+# tidyverse set is installed below, from the snapshot like everything else.
+FROM ghcr.io/rocker-org/devcontainer/r-ver:4.6@sha256:e9ebf6110b9c1cf3c1002a21a2ef554fee21a7b3c2cd8cb49fd5352623acfa2f
 
 # Silence R's OpenTelemetry layer. shiny/knitr/promises import `otel`, and
 # without this every quarto render and learnr2 call in the build prints a red
@@ -36,17 +43,17 @@ ENV OTEL_R_TRACES_EXPORTER=none
 #    libuv1-dev" on every install that touches fs (i.e. nearly all of them) —
 #    same annoyance class as the libnode-dev story below, solved here by just
 #    baking the real (small) lib.
-#  - qpdf: required by `R CMD check --as-cran` for PDF manual checks (package
-#    development; rocker/tidyverse already provides the rest of the
-#    build/check toolchain).
+#  - qpdf: required by `R CMD check --as-cran` for PDF manual checks.
+#  - The second group is what rocker's install_tidyverse.sh installs for the
+#    tidyverse set (xml2, curl, git2, database clients, image formats); the
+#    base no longer brings them.
 #  - Images + animation (for the R magick/gganimate block and the Python
 #    Pillow/imageio packages): libmagick++-dev + gsfonts (magick),
 #    librsvg2-dev (rsvg), libavfilter-dev (av — the ffmpeg libraries), and the
 #    ffmpeg CLI itself, which matplotlib's animation writers and imageio's
-#    MP4 path shell out to. rocker/tidyverse already has libpng/libjpeg/
-#    libtiff/libwebp. (P3M ships Linux binaries of every R package in that
-#    block, so these are RUNTIME needs, not build-time; gifski's P3M binary
-#    needs no Rust toolchain.)
+#    MP4 path shell out to. (P3M ships Linux binaries of every R package in
+#    that block, so these are RUNTIME needs, not build-time; gifski's P3M
+#    binary needs no Rust toolchain.)
 # NOTE: libv8/libnode-dev is deliberately NOT installed here. The V8 R package
 # binary from Posit Package Manager is statically linked (bundled libv8) and
 # needs no system library, AND NodeSource's nodejs (installed below) ships
@@ -69,6 +76,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         librsvg2-dev \
         libavfilter-dev \
         ffmpeg \
+        libxml2-dev \
+        libcairo2-dev \
+        libgit2-dev \
+        default-libmysqlclient-dev \
+        libpq-dev \
+        libsasl2-dev \
+        libsqlite3-dev \
+        libssh2-1-dev \
+        libxtst6 \
+        libcurl4-openssl-dev \
+        libfreetype6-dev \
+        libpng-dev \
+        libtiff-dev \
+        libjpeg-dev \
+        libwebp-dev \
+        unixodbc-dev \
+        xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # GitHub CLI, pinned from the release .deb, NOT apt: the cli.github.com apt
@@ -95,15 +119,13 @@ RUN set -eu; arch="$(dpkg --print-architecture)"; \
 #   - grok    (Grok Build, xAI)        — a SuperGrok / X Premium+ plan
 #   - aider   (multi-provider)         — key-only: DeepSeek/OpenRouter/OpenAI/Anthropic
 #
-# Node hosts the npm CLIs (claude, codex, grok). It comes from NodeSource
-# because Ubuntu Noble ships Node 18, which is past end of life. pipx puts
-# aider in its own venv with a shim in /usr/local/bin, avoiding the PEP 668
-# lockout on Noble's system Python.
+# Node hosts the npm CLIs (claude, codex, grok); it comes from NodeSource so
+# the major version is ours to pin. aider is a Python tool: `uv tool install`
+# puts it in its own venv under /opt/uv/tools with a shim in /usr/local/bin.
 ARG NODE_MAJOR=24
 RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
     && apt-get install -y --no-install-recommends \
         nodejs \
-        pipx \
     && rm -rf /var/lib/apt/lists/*
 
 # Tell pak that the V8 R package's system requirement is satisfied. pak's
@@ -136,17 +158,27 @@ RUN mkdir -p /tmp/libnode-dev-virtual/DEBIAN \
     && rm -rf /tmp/libnode-dev-virtual /tmp/libnode-dev-virtual.deb \
     && dpkg-query -W -f='${Provides}\n' libnode-dev-virtual | grep -q libnode-dev
 
-ENV PIPX_HOME=/opt/pipx \
-    PIPX_BIN_DIR=/usr/local/bin
+# uv (Astral's Python installer/resolver), copied from its pinned image, and
+# a uv-managed CPython 3.12 under /opt/uv/python. Ubuntu 26.04's system
+# Python is 3.14; requirements.lock and aider are built and tested on 3.12,
+# so the image brings its own rather than re-resolving the whole Python stack
+# for 3.14. Used twice: aider just below, and the data-science venv
+# (/opt/venv) further down. The UV_* variables are set per command, not with
+# ENV, so a student's own uv keeps its defaults.
+COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /usr/local/bin/uv
+ARG PYTHON_VERSION=3.12
+RUN UV_PYTHON_INSTALL_DIR=/opt/uv/python uv python install --no-cache "${PYTHON_VERSION}" \
+    && "$(UV_PYTHON_INSTALL_DIR=/opt/uv/python uv python find "${PYTHON_VERSION}")" --version \
+    && rm -rf /root/.cache/uv
 
 # The trailing rm drops install debris from this layer (see "IMAGE SIZE" at
-# the top of the R installs): npm's and pip's download caches, and
+# the top of the R installs): npm's and uv's download caches, and
 # /root/.grok, a second copy of the grok binary that grok's postinstall
 # writes to the installing user's home. The `grok` command is a symlink to
 # the copy inside the npm package, and students cannot read /root anyway.
 
 # AI CLI versions, pinned so the baked versions cannot drift; bump
-# deliberately. (agy is the exception: its installer has no version pin.)
+# deliberately. (agy is pinned in its own block below.)
 ARG CLAUDE_CODE_VERSION=2.1.310
 ARG CODEX_VERSION=0.164.0
 ARG GROK_VERSION=1.0.70
@@ -155,8 +187,9 @@ RUN npm install -g \
         "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
         "@openai/codex@${CODEX_VERSION}" \
         "@xai-official/grok@${GROK_VERSION}" \
-    && pipx install "aider-chat==${AIDER_VERSION}" \
-    && rm -rf /root/.npm /root/.cache/pip /root/.grok
+    && UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_TOOL_DIR=/opt/uv/tools UV_TOOL_BIN_DIR=/usr/local/bin \
+       uv tool install --no-cache --python "${PYTHON_VERSION}" "aider-chat==${AIDER_VERSION}" \
+    && rm -rf /root/.npm /root/.cache/pip /root/.cache/uv /root/.grok
 
 # Pre-seed Codex CLI config for the runtime user (rstudio). The one setting
 # that matters for an immutable image:
@@ -185,20 +218,39 @@ RUN set -eux; \
 # Per-user installers, run as rstudio so the binaries land under
 # /home/rstudio (arf in ~/.cargo/bin, agy in ~/.local/bin):
 #  - arf: Rust-based R console; the launcher names it as r.consolePath.
-#  - agy: Antigravity CLI. Its installer offers NO version pin, so agy floats
-#    with each rebuild of this layer; the CLI smoke test near the bottom
-#    fails the build if a release breaks.
+#  - agy: Antigravity CLI, PINNED since v1.3.9. Google's install.sh has no
+#    version option: it reads a manifest (version, url, sha512) from
+#    https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json
+#    and installs whatever that names, so agy used to float with every
+#    rebuild (239 MB to 367 MB between two builds). The RUN below does the
+#    installer's own steps against a fixed url and checksum: download,
+#    verify, extract `antigravity` to ~/.local/bin/agy, run `agy install`
+#    (shell setup). To bump: copy version, build id and sha512 from that
+#    manifest (check-pins.sh prints the current version).
 ARG ARF_VERSION=0.6.0
 USER rstudio
 RUN curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
         "https://github.com/eitsupi/arf/releases/download/v${ARF_VERSION}/arf-console-installer.sh" | sh
-RUN curl -fsSL https://antigravity.google/cli/install.sh | bash
+ARG AGY_VERSION=1.6.0
+ARG AGY_BUILD=6289397793030144
+ARG AGY_SHA512=213ec4765c6d34a570a65755ab67ffb3f64888be7481e2359873aaaa828a99bda23e8b982375a560d05026b52fa12a4750e791b129b78659a35a4fc0669ca843
+RUN set -eu; \
+    mkdir -p "$HOME/.local/bin"; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/agy.tar.gz \
+        "https://storage.googleapis.com/antigravity-public/antigravity-cli/${AGY_VERSION}-${AGY_BUILD}/linux-x64/cli_linux_x64.tar.gz"; \
+    echo "${AGY_SHA512}  /tmp/agy.tar.gz" | sha512sum -c -; \
+    tar -xzf /tmp/agy.tar.gz -C /tmp antigravity; \
+    install -m 755 /tmp/antigravity "$HOME/.local/bin/agy"; \
+    rm -f /tmp/agy.tar.gz /tmp/antigravity; \
+    "$HOME/.local/bin/agy" install || true; \
+    "$HOME/.local/bin/agy" --version
 USER root
 
 # Symlink both per-user binaries to a stable system path so consumer config
 # doesn't hard-code "/home/rstudio/...". If the image's default user ever
-# changes, only this Dockerfile needs updating, not every consumer.
-RUN ln -s /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
+# changes, only this Dockerfile needs updating, not every consumer. (-f: the
+# base ships its own, unpinned arf at /usr/local/bin/arf; ours replaces it.)
+RUN ln -sf /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
     && ln -s /home/rstudio/.local/bin/agy /usr/local/bin/agy
 
 # ONE R PACKAGE REPOSITORY FOR THE WHOLE BUILD (since v1.3.8): the dated P3M
@@ -214,9 +266,9 @@ RUN ln -s /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
 # source (duckdb 2.0.0 took an hour and produced a 1.17 GB duckdb.so).
 # Bump P3M_SNAPSHOT to move every R package forward together.
 ARG P3M_SNAPSHOT=2026-12-17
-RUN sed -i "s#https://p3m.dev/cran/__linux__/noble/latest#https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}#" /usr/local/lib/R/etc/Rprofile.site \
- && grep -q "CRAN = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}'" /usr/local/lib/R/etc/Rprofile.site \
- && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(names(r), "CRAN"), grepl("/noble/[0-9]{4}-[0-9]{2}-[0-9]{2}$", r[["CRAN"]]))'
+RUN sed -i "s#https://p3m.dev/cran/__linux__/resolute/latest#https://packagemanager.posit.co/cran/__linux__/resolute/${P3M_SNAPSHOT}#" /usr/local/lib/R/etc/Rprofile.site \
+ && grep -q "CRAN = 'https://packagemanager.posit.co/cran/__linux__/resolute/${P3M_SNAPSHOT}'" /usr/local/lib/R/etc/Rprofile.site \
+ && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(names(r), "CRAN"), grepl("/resolute/[0-9]{4}-[0-9]{2}-[0-9]{2}$", r[["CRAN"]]))'
 
 # pak: fast parallel R package installer, used for every R install below.
 #
@@ -229,6 +281,13 @@ RUN sed -i "s#https://p3m.dev/cran/__linux__/noble/latest#https://packagemanager
 # file fails the build if a new install forgets. Cost to students: their
 # first pak install in a Codespace re-downloads the package index.
 RUN R -q -e 'install.packages("pak", repos = sprintf("https://r-lib.github.io/p/pak/stable/%s/%s/%s", .Platform$pkgType, R.Version()$os, R.Version()$arch))'
+
+# The tidyverse set: what rocker's install_tidyverse.sh adds to r-ver (the
+# old base ran it for us), installed here from the snapshot. Same package
+# list, so nothing a tutorial or the book loads goes missing.
+RUN R -q -e "pak::pkg_install(c('tidyverse', 'devtools', 'rmarkdown', 'BiocManager', 'vroom', 'gert', 'arrow', 'dbplyr', 'DBI', 'dtplyr', 'duckdb', 'nycflights13', 'Lahman', 'RMariaDB', 'RPostgres', 'RSQLite', 'fst'))" \
+ && R -q -e 'suppressPackageStartupMessages(library(tidyverse)); cat("tidyverse", as.character(packageVersion("tidyverse")), "OK\n")' \
+ && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
 
 # tidymodels + a set of modeling engines. All of these are pulled from a
 # DATED P3M snapshot (P3M_SNAPSHOT arg — newer than rocker's frozen repo,
@@ -561,8 +620,8 @@ USER root
 # Installed with uv (Astral's fast resolver/installer) into a venv at /opt/venv:
 #   --seed        → put pip/setuptools/wheel IN the venv, so students can plain
 #                   `pip install` more packages (uv venvs omit pip by default).
-#   --python /usr/bin/python3 → use the system CPython, NOT a uv-managed
-#                   download, so it's a normal, predictable interpreter.
+#   --python 3.12 → the uv-managed CPython installed near the top (see
+#                   there for why not the system Python).
 #   chgrp staff + g+w → make the venv group-writable (rstudio is in staff), the
 #                   same treatment R's site-library gets, so a student's
 #                   `pip install` actually has somewhere to write.
@@ -570,8 +629,6 @@ USER root
 # Quarto runs Python via the jupyter engine (ipykernel) — no reticulate needed.
 # We still set RETICULATE_PYTHON so that IF someone installs R's reticulate
 # (not baked in) it bridges to this same venv rather than a separate Python.
-# uv's own binary is copied from its official pinned image (pinned, unlike agy).
-COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /usr/local/bin/uv
 COPY requirements.lock /tmp/requirements.lock
 COPY requirements.txt /tmp/requirements.txt
 
@@ -588,7 +645,7 @@ RUN set -eu; \
           || { echo "requirements.lock is STALE: '${pkg}' is in requirements.txt but not the lock — run: uv pip compile requirements.txt -o requirements.lock" >&2; exit 1; }; \
     done < /tmp/requirements.txt
 
-RUN uv venv --seed --python /usr/bin/python3 /opt/venv \
+RUN UV_PYTHON_INSTALL_DIR=/opt/uv/python uv venv --seed --python "${PYTHON_VERSION}" /opt/venv \
     && uv pip install --python /opt/venv/bin/python --no-cache -r /tmp/requirements.lock \
     && /opt/venv/bin/python -m ipykernel install --prefix /usr/local \
          --name python3 --display-name "Python (data science)" \
@@ -605,7 +662,7 @@ ENV PATH=/opt/venv/bin:$PATH \
 
 # Smoke test 1: the whole stack must import (catches a bad lock / ABI break at
 # build time instead of at a student's first import).
-RUN python -c "import numpy, pandas, matplotlib, seaborn, sklearn, statsmodels, ipykernel, plotly, altair, folium, itables, shiny, shinylive, PIL, skimage, imageio, imageio_ffmpeg, subprocess; exe = imageio_ffmpeg.get_ffmpeg_exe(); assert exe == '/usr/bin/ffmpeg', exe; subprocess.run([exe, '-version'], check=True, capture_output=True); print('py-ds stack OK, imageio uses', exe)"
+RUN python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version" && python -c "import numpy, pandas, matplotlib, seaborn, sklearn, statsmodels, ipykernel, plotly, altair, folium, itables, shiny, shinylive, PIL, skimage, imageio, imageio_ffmpeg, subprocess; exe = imageio_ffmpeg.get_ffmpeg_exe(); assert exe == '/usr/bin/ffmpeg', exe; subprocess.run([exe, '-version'], check=True, capture_output=True); print('py-ds stack OK, imageio uses', exe)"
 
 # Smoke test 1b: images + animation end to end — a Pillow round trip, and a
 # matplotlib animation saved as GIF (PillowWriter) and MP4 (FFMpegWriter,
@@ -868,7 +925,7 @@ RUN bash -ic 'type quarto | grep -q "is a function" && quarto --version' \
 # settings (the launcher sets the ones we want). build.yml verifies the
 # pushed image's label after every build. If the base ever adds metadata we
 # want, add it here deliberately, never by inheritance.
-LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-utils:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-rig:1\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-packages:1\"},{\"remoteUser\":\"rstudio\"}]"
+LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-utils:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/pandoc:1\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-rig:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-packages:2\"},{\"remoteUser\":\"rstudio\"}]"
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── Course packages (LAST install step: the one that changes) ───────────────
@@ -1005,8 +1062,8 @@ RUN R --vanilla -e 'ts <- learnr2::available_tutorials(package = "vscode.tutoria
 # Undo the build-time snapshot setting (see "ONE R PACKAGE REPOSITORY"), so
 # install.packages() and pak in a student's Codespace resolve against P3M
 # "latest", exactly as before v1.3.8. Must stay AFTER every install above.
-RUN sed -i "s#https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}#https://p3m.dev/cran/__linux__/noble/latest#" /usr/local/lib/R/etc/Rprofile.site \
- && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(unname(r), "https://p3m.dev/cran/__linux__/noble/latest"), identical(names(r), "CRAN"))'
+RUN sed -i "s#https://packagemanager.posit.co/cran/__linux__/resolute/${P3M_SNAPSHOT}#https://p3m.dev/cran/__linux__/resolute/latest#" /usr/local/lib/R/etc/Rprofile.site \
+ && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(unname(r), "https://p3m.dev/cran/__linux__/resolute/latest"), identical(names(r), "CRAN"))'
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── Image-size guard ─────────────────────────────────────────────────────────
@@ -1017,7 +1074,7 @@ RUN sed -i "s#https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHO
 # existence, because a smoke test may legitimately leave an empty directory
 # or a small config file behind. Prints the sizes either way.
 RUN set -eu; \
-    for d in /root/.cache/R/pkgcache /home/rstudio/.cache/R/pkgcache /root/.npm /root/.cache/pip /root/.grok /tmp; do \
+    for d in /root/.cache/R/pkgcache /home/rstudio/.cache/R/pkgcache /root/.npm /root/.cache/pip /root/.cache/uv /root/.grok /tmp; do \
         [ -e "$d" ] || continue; \
         mb="$(du -sm "$d" | cut -f1)"; limit=10; [ "$d" = /tmp ] && limit=50; \
         echo "image-size guard: $d is ${mb} MB (limit ${limit})"; \
