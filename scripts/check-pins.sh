@@ -46,7 +46,6 @@ row "gh"            "$(arg GH_VERSION)"      "$(gh_latest cli/cli)"
 row "quarto"        "$(arg QUARTO_VERSION)"  "$(gh_latest quarto-dev/quarto-cli)"
 row "arf"           "$(arg ARF_VERSION)"     "$(gh_latest eitsupi/arf)"
 row "uv (COPY --from)" "$(grep -oE 'astral-sh/uv:[0-9.]+' "$dockerfile" | cut -d: -f2)" "$(gh_latest astral-sh/uv)"
-row "catboost (install_url)" "$(grep -oE 'catboost/releases/download/v[0-9.]+' "$dockerfile" | grep -oE '[0-9.]+$')" "$(gh_latest catboost/catboost)"
 row "node major (vs newest LTS line)" "$(arg NODE_MAJOR)" "$(curl -fsSL https://nodejs.org/dist/index.json | json 'next(v["version"] for v in d if v["lts"]).lstrip("v").split(".")[0]' 2>/dev/null || echo '?')"
 
 echo "== AI CLIs"

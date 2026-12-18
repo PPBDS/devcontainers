@@ -28,7 +28,7 @@ Replace `X.Y.Z` with the latest tag from the [releases page](https://github.com/
 ## What's inside
 
 - **R** — R 4.6 on Rocker's `r-ver` base (Ubuntu 26.04, no RStudio Server) with the tidyverse, the PPBDS course packages (`vscode.tutorials`, `misc.tutorials`, `openintro.modern`, all Quarto tutorials on `learnr2`), `learnr2` itself (no classic `learnr`), `primer.data` (for the primer book), the `arf` console, Quarto, `httpgd`, and `pak`.
-- **Modeling** — `tidymodels` plus engines (`xgboost`, `lightgbm`, `catboost`, `randomForest`, `ranger`, `glmnet`, `bonsai`) and `brms` for Bayesian regression via Stan.
+- **Modeling** — `tidymodels` plus the engines `randomForest`, `ranger` and `glmnet`. (`xgboost`, `lightgbm`, `catboost` and `brms`/Stan were removed in 1.3.9 to keep the image small; they are needed again for a second-semester course, and the Dockerfile says how to restore them.)
 - **Inference reporting & presentation** — `gt`, `marginaleffects`, `patchwork`, `easystats` (used throughout the primer book and tutorials).
 - **Mapping / census** — `sf` + `tidycensus` (with `tigris`) for census-tract maps, plus the [Kyle Walker](https://walker-data.com) toolkit: `mapgl` (token-free WebGL vector maps via MapLibre + CARTO styles), `crsuggest`, and `idbr`. Live census queries need a [free Census API key](https://api.census.gov/data/key_signup.html).
 - **Interactive web viz + Shinylive** — R htmlwidgets (`plotly`, `leaflet`, `DT`, `crosstalk`) and Python (`plotly`, `altair`, `folium`, `itables`) emit self-contained client-side JS; **Shinylive** (R & Python) runs Shiny apps as WebAssembly — everything publishes to static hosting (GitHub Pages).

@@ -289,27 +289,31 @@ RUN R -q -e "pak::pkg_install(c('tidyverse', 'devtools', 'rmarkdown', 'BiocManag
  && R -q -e 'suppressPackageStartupMessages(library(tidyverse)); cat("tidyverse", as.character(packageVersion("tidyverse")), "OK\n")' \
  && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
 
-# tidymodels + a set of modeling engines. All of these are pulled from a
-# DATED P3M snapshot (P3M_SNAPSHOT arg — newer than rocker's frozen repo,
-# reproducible across rebuilds) so we get versions recent enough for the CatBoost engine (parsnip >= 1.4.0, bonsai >= 0.4.1)
-# and current everything else. None of the engine packages ship inside the
-# tidymodels meta-package — parsnip only provides the interface, so each
-# backend is installed explicitly here:
-#   - tidymodels  : the modeling framework (parsnip/recipes/rsample/tune/yardstick/…)
-#   - bonsai      : parsnip bridge for the lightgbm AND catboost engines
-#   - xgboost, lightgbm, randomForest, ranger, glmnet : tree/regularized engines
-#   - brms        : Bayesian regression via Stan — heavy (pulls rstan/StanHeaders);
-#                   compiles models at runtime using the rocker C++ toolchain
-#   - BH, RcppEigen, RcppParallel : the Boost / Eigen / TBB C++ headers rstan
-#   - remotes     : needed for the CatBoost URL install below
-# CatBoost is not on CRAN — install its pinned linux-x86_64 release binary via
-# remotes::install_url; the INSTALL_opts are what a clean binary install needs
-# (per the catboost docs / the 2026-06 Posit tidymodels+catboost blog). The image
-# is amd64-only (build.yml sets no platforms), so the x86_64 binary suffices. The
-# end-to-end fit smoke test near the bottom proves the engine actually works —
-# important, since we install it with --no-test-load.
-RUN R -q -e "pak::pkg_install(c('tidymodels', 'bonsai', 'remotes', 'xgboost', 'lightgbm', 'randomForest', 'ranger', 'glmnet', 'brms', 'BH', 'RcppEigen', 'RcppParallel'))" \
- && R -q -e 'remotes::install_url("https://github.com/catboost/catboost/releases/download/v1.2.10/catboost-R-linux-x86_64-1.2.10.tgz", INSTALL_opts = c("--no-multiarch", "--no-test-load", "--no-staged-install"))' \
+# tidymodels and the light modeling engines. None of the engine packages
+# ships inside the tidymodels meta-package (parsnip only provides the
+# interface), so each backend is installed explicitly:
+#   - tidymodels  : the framework (parsnip/recipes/rsample/tune/yardstick/...)
+#   - randomForest, ranger, glmnet : tree and regularized engines
+#   - remotes     : small, and what a CatBoost install needs (see below)
+#
+# REMOVED in v1.3.9 (2026-12-18), to keep the image small: xgboost,
+# lightgbm, catboost, bonsai, and brms with Stan (rstan, StanHeaders, and
+# the BH / RcppEigen / RcppParallel headers). The first-semester course does
+# not use them. A SECOND-SEMESTER COURSE WILL NEED THEM BACK. To restore,
+# append to the pak call below
+#     'bonsai', 'xgboost', 'lightgbm', 'brms', 'BH', 'RcppEigen', 'RcppParallel'
+# (bonsai is the parsnip bridge for lightgbm and catboost; rstan's binary
+# skips its LinkingTo headers, and compiling a Stan model at runtime needs
+# them), and for CatBoost, which is not on CRAN, add to the same RUN
+#     R -q -e 'remotes::install_url("https://github.com/catboost/catboost/releases/download/v1.2.10/catboost-R-linux-x86_64-1.2.10.tgz", INSTALL_opts = c("--no-multiarch", "--no-test-load", "--no-staged-install"))'
+# (its pinned linux-x86_64 release binary; the image is amd64-only). Then
+# restore the smoke tests: load all of them, fit a 5-tree
+# boost_tree() |> set_engine("catboost") through bonsai (catboost installs
+# with --no-test-load, so only a fit proves it), and fit a tiny brms::brm()
+# so the build compiles a Stan program with the image's toolchain. `git show
+# v1.3.8:Dockerfile` has the exact lines. Cost when they were in: about
+# 150 MB compressed and two minutes of build.
+RUN R -q -e "pak::pkg_install(c('tidymodels', 'remotes', 'randomForest', 'ranger', 'glmnet'))" \
  && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
 
 # Inference-reporting + presentation packages. Used pervasively in BOTH
@@ -999,22 +1003,14 @@ RUN R --vanilla -e 'v <- getRversion(); stopifnot(v >= "4.6.0", v < "4.7.0"); ca
 # --vanilla skips Rprofile so this isolates the package-load path itself.
 RUN R --vanilla -e 'for (p in c("pak", "httpgd")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)'
 
-# Modeling smoke test 1: tidymodels, bonsai, every engine, and brms must load.
-RUN R --vanilla -e 'for (p in c("tidymodels", "bonsai", "xgboost", "lightgbm", "randomForest", "ranger", "glmnet", "brms", "catboost")) if (!requireNamespace(p, quietly = TRUE)) stop("modeling smoke test failed to load: ", p)'
+# Modeling smoke test: tidymodels and the light engines load, and the heavy
+# ones removed in v1.3.9 have not come back as someone's dependency (if a
+# course package starts needing one, restore it on purpose: see the note at
+# the modeling install).
+RUN R --vanilla -e 'for (p in c("tidymodels", "randomForest", "ranger", "glmnet")) if (!requireNamespace(p, quietly = TRUE)) stop("modeling smoke test failed to load: ", p); back <- intersect(c("xgboost", "lightgbm", "catboost", "brms", "rstan"), rownames(installed.packages())); if (length(back)) stop("removed modeling packages are installed again: ", paste(back, collapse = ", ")); cat("modeling OK; heavy engines absent\n")'
 
 # Inference/presentation smoke test: the primer book+tutorial packages must load.
 RUN R --vanilla -e 'for (p in c("gt", "marginaleffects", "patchwork", "easystats")) if (!requireNamespace(p, quietly = TRUE)) stop("inference/presentation smoke test failed to load: ", p)'
-
-# Modeling smoke test 2: CatBoost end-to-end THROUGH tidymodels/bonsai — fit a
-# tiny model and predict, not just load the package. Since catboost is installed
-# with --no-test-load, this is the real proof the binary + engine binding work.
-RUN R --vanilla -e 'suppressPackageStartupMessages({library(tidymodels); library(bonsai)}); m <- boost_tree(trees = 5, mode = "regression") |> set_engine("catboost") |> fit(mpg ~ ., data = mtcars); stopifnot(nrow(predict(m, mtcars)) == nrow(mtcars)); cat("catboost + bonsai end-to-end OK\n")'
-
-# Modeling smoke test 3: brms end-to-end — fit a trivial model so the build
-# actually COMPILES a Stan program with the image's toolchain. A load check
-# wouldn't catch a broken Stan/compiler config; this does. chains/iter are tiny
-# since we only care that compilation + sampling run, not about the estimates.
-RUN R --vanilla -e 'fit <- brms::brm(mpg ~ wt, data = mtcars, chains = 1, iter = 100, refresh = 0, silent = 2); stopifnot(inherits(fit, "brmsfit")); cat("brms + Stan end-to-end OK\n")'
 
 # CLI smoke test: every shell tool must be on PATH and runnable.
 RUN claude --version && codex --version && agy --version && grok --version && aider --version
