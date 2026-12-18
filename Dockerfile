@@ -209,11 +209,18 @@ RUN mkdir -p /tmp/libnode-dev-virtual/DEBIAN \
 ENV PIPX_HOME=/opt/pipx \
     PIPX_BIN_DIR=/usr/local/bin
 
+# The trailing rm drops install debris from this layer (see "IMAGE SIZE" at
+# the top of the R installs): npm's and pip's download caches, and
+# /root/.grok, a second copy of the grok binary that grok's postinstall
+# writes to the installing user's home. The `grok` command is a symlink to
+# the copy inside the npm package, and students cannot read /root anyway.
+
 RUN npm install -g \
         "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
         "@openai/codex@${CODEX_VERSION}" \
         "@xai-official/grok@${GROK_VERSION}" \
-    && pipx install "aider-chat==${AIDER_VERSION}"
+    && pipx install "aider-chat==${AIDER_VERSION}" \
+    && rm -rf /root/.npm /root/.cache/pip /root/.grok
 
 # Pre-seed Codex CLI config for the runtime user (rstudio). The one setting
 # that matters for an immutable image:
@@ -275,6 +282,15 @@ RUN ln -s /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
 # -------------------------------------------------------------------------
 
 # pak: fast parallel R package installer, used for every R install below.
+#
+# IMAGE SIZE: every RUN that calls pak ends by deleting what pak leaves
+# behind — its background process's temp dir (/tmp/Rtmp*, which holds a full
+# second copy of everything just installed) and its download cache
+# (~/.cache/R/pkgcache). A file deleted in a LATER layer still ships, so the
+# rm must be in the same RUN. Until v1.3.7 none of this was cleaned and it
+# came to about 6 GB of the 17.9 GB image. The guard at the bottom of this
+# file fails the build if a new install forgets. Cost to students: their
+# first pak install in a Codespace re-downloads the package index.
 RUN R -q -e 'install.packages("pak", repos = sprintf("https://r-lib.github.io/p/pak/stable/%s/%s/%s", .Platform$pkgType, R.Version()$os, R.Version()$arch))'
 
 # tidymodels + a set of modeling engines. All of these are pulled from a
@@ -297,7 +313,8 @@ RUN R -q -e 'install.packages("pak", repos = sprintf("https://r-lib.github.io/p/
 # end-to-end fit smoke test near the bottom proves the engine actually works —
 # important, since we install it with --no-test-load.
 RUN R -q -e "options(repos = c(P3M = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}')); pak::pkg_install(c('tidymodels', 'bonsai', 'remotes', 'xgboost', 'lightgbm', 'randomForest', 'ranger', 'glmnet', 'brms', 'BH', 'RcppEigen', 'RcppParallel'))" \
- && R -q -e 'remotes::install_url("https://github.com/catboost/catboost/releases/download/v1.2.10/catboost-R-linux-x86_64-1.2.10.tgz", INSTALL_opts = c("--no-multiarch", "--no-test-load", "--no-staged-install"))'
+ && R -q -e 'remotes::install_url("https://github.com/catboost/catboost/releases/download/v1.2.10/catboost-R-linux-x86_64-1.2.10.tgz", INSTALL_opts = c("--no-multiarch", "--no-test-load", "--no-staged-install"))' \
+ && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
 
 # Inference-reporting + presentation packages. Used pervasively in BOTH
 # PPBDS/primer's book/ and its tutorials (audited 2026-07). Since the
@@ -313,7 +330,8 @@ RUN R -q -e "options(repos = c(P3M = 'https://packagemanager.posit.co/cran/__lin
 #   - patchwork       : ggplot composition ("p1 + p2")
 #   - easystats       : meta-package (parameters/performance/effectsize/see/…)
 #                       used across the tutorials
-RUN R -q -e "options(repos = c(P3M = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}')); pak::pkg_install(c('gt', 'marginaleffects', 'patchwork', 'easystats'))"
+RUN R -q -e "options(repos = c(P3M = 'https://packagemanager.posit.co/cran/__linux__/noble/${P3M_SNAPSHOT}')); pak::pkg_install(c('gt', 'marginaleffects', 'patchwork', 'easystats'))" \
+ && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
 
 # Silence easystats' on-attach update nag. easystats' .onAttach queries CRAN
 # LIVE on every library(easystats) (up to a 10 s network wait) and prints a
@@ -491,7 +509,8 @@ USER rstudio
 # P3M and haven't shown the ABI-mismatch failure mode in practice. The smoke
 # test below fails the build if that ever changes.
 RUN R -q -e 'pak::pkg_install(c("devtools", "pkgdown", "roxygen2", "testthat", "usethis"))' \
-    && R --vanilla -e 'for (p in c("devtools", "pkgdown", "roxygen2", "testthat", "usethis")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)'
+    && R --vanilla -e 'for (p in c("devtools", "pkgdown", "roxygen2", "testthat", "usethis")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)' \
+    && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 
 # Course R packages, all installed from GitHub source via pak so a fresh
 # image always tracks the latest commit on each package's default branch.
@@ -570,14 +589,25 @@ ARG COURSE_PKG_REFRESH=2026-11-04
 # pak aborts on any single miss, the whole build failed twice in a row. A
 # snapshot is immutable. (The course packages themselves still come from
 # GitHub HEAD; only their CRAN dependencies are pinned to the snapshot.)
+#
+# IMAGE SIZE, this layer only: with upgrade = TRUE pak compiles from source
+# any dependency whose CRAN version is newer than the snapshot's binary
+# (duckdb 2.0.0 and arrow 26.0.0 in v1.3.7), and R's default flags include
+# -g, so those libraries carry their debug symbols: duckdb.so alone was
+# 1.17 GB. The find/strip pass removes debug symbols from every shared
+# library THIS RUN wrote (newer than the marker file), and only those:
+# rewriting a library from an earlier layer would ship it twice.
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
+ && touch /tmp/.course-install-start \
  && R -q -e 'options(repos = c(P3M = "https://packagemanager.posit.co/cran/__linux__/noble/'"${P3M_SNAPSHOT}"'")); pak::pkg_install(c( \
         "PPBDS/vscode.tutorials", \
         "PPBDS/misc.tutorials", \
         "PPBDS/ims.tutorials", \
         "PPBDS/primer.data" \
     ), upgrade = TRUE, dependencies = TRUE)' \
- && R -q -e 'options(repos = c(P3M = "https://packagemanager.posit.co/cran/__linux__/noble/'"${P3M_SNAPSHOT}"'")); pak::pkg_install("PPBDS/learnr2", upgrade = TRUE)'
+ && R -q -e 'options(repos = c(P3M = "https://packagemanager.posit.co/cran/__linux__/noble/'"${P3M_SNAPSHOT}"'")); pak::pkg_install("PPBDS/learnr2", upgrade = TRUE)' \
+ && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.course-install-start -size +5M -print -exec strip --strip-debug {} + \
+ && rm -rf /tmp/.course-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 
 # Smoke test 1: every baked-in package and the knitr/rmarkdown chain must
 # all load. (The original learnr/xfun ABI mismatch failure would have been
@@ -585,6 +615,11 @@ RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
 # the course needs it, and if a future dependency quietly pulled it back,
 # the Tutorials panel would start listing classic tutorials again.
 RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "ims.tutorials", "learnr2", "primer.data", "knitr", "rmarkdown")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p); if (requireNamespace("learnr", quietly = TRUE)) stop("learnr is installed but should not be: something pulled it back in (check the course packages and learnr2 dependencies)"); cat("course packages OK, learnr absent\n")'
+
+# Smoke test 1c: a duckdb query runs. duckdb's shared library is the largest
+# one the strip pass above touches; a load check would not prove it still
+# executes. Skipped if duckdb ever stops being a course dependency.
+RUN R --vanilla -e 'if (requireNamespace("duckdb", quietly = TRUE)) { con <- DBI::dbConnect(duckdb::duckdb()); x <- DBI::dbGetQuery(con, "select sum(i) as s from range(101) t(i)")$s; DBI::dbDisconnect(con, shutdown = TRUE); stopifnot(x == 5050); cat("duckdb query OK, duckdb.so", round(file.size(system.file("libs", "duckdb.so", package = "duckdb")) / 1e6), "MB\n") } else cat("duckdb not installed; skipped\n")'
 
 # Smoke test 1b: every Suggests of the course packages must load —
 # Suggests is the ships-to-students contract (see the install block
@@ -622,7 +657,8 @@ RUN R --vanilla -e 'install.packages("praise", repos = "https://cloud.r-project.
 # Linux binaries — fast (~16 s, ~70 MB). (Python equivalents — plotly/altair/
 # folium/itables/shiny/shinylive — are in requirements.lock.)
 RUN R -q -e 'pak::pkg_install(c("plotly", "leaflet", "DT", "crosstalk", "shiny", "shinylive"))' \
-    && R --vanilla -e 'for (p in c("plotly","leaflet","DT","crosstalk","shiny","shinylive")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)'
+    && R --vanilla -e 'for (p in c("plotly","leaflet","DT","crosstalk","shiny","shinylive")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)' \
+    && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 
 # Mapping / census stack — NYT-style tract maps (dot-density, choropleths):
 # sf (vector geodata; links against the GDAL/PROJ/GEOS/udunits system libs
@@ -643,7 +679,8 @@ RUN R -q -e 'pak::pkg_install(c("plotly", "leaflet", "DT", "crosstalk", "shiny",
 # Deliberately NOT mapboxapi: it requires a per-student Mapbox account/token.
 RUN R -q -e 'pak::pkg_install(c("sf", "tidycensus", "mapgl", "crsuggest", "idbr"))' \
     && R --vanilla -e 'for (p in c("sf","tidycensus","tigris","mapgl","crsuggest","idbr")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)' \
-    && R --vanilla -e 'library(sf); p <- st_sfc(st_polygon(list(rbind(c(0,0), c(1,0), c(1,1), c(0,1), c(0,0)))), crs = 4326); pts <- st_sample(p, 10); stopifnot(length(pts) == 10); cat("sf geometry ops OK\n")'
+    && R --vanilla -e 'library(sf); p <- st_sfc(st_polygon(list(rbind(c(0,0), c(1,0), c(1,1), c(0,1), c(0,0)))), crs = 4326); pts <- st_sample(p, 10); stopifnot(length(pts) == 10); cat("sf geometry ops OK\n")' \
+    && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 
 # Images + animation (since v1.1.6). The standard R toolkit for working with
 # pictures and for animating plots; system libs are in the apt block above.
@@ -663,7 +700,8 @@ RUN R -q -e 'pak::pkg_install(c("sf", "tidycensus", "mapgl", "crsuggest", "idbr"
 # (Python equivalents — Pillow, scikit-image, imageio(+ffmpeg) — are in
 # requirements.lock; the ffmpeg CLI is apt-installed for matplotlib.)
 RUN R -q -e 'pak::pkg_install(c("magick", "rsvg", "webp", "png", "jpeg", "ggimage", "ggpattern", "ggfx", "gganimate", "gifski", "av", "transformr", "camcorder"))' \
-    && R --vanilla -e 'for (p in c("magick","rsvg","webp","png","jpeg","ggimage","ggpattern","ggfx","gganimate","gifski","av","transformr","camcorder")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)'
+    && R --vanilla -e 'for (p in c("magick","rsvg","webp","png","jpeg","ggimage","ggpattern","ggfx","gganimate","gifski","av","transformr","camcorder")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)' \
+    && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 
 # Smoke test: a PNG round trip + an SVG render through the real ImageMagick
 # and librsvg links (a load check passes even when the system lib is absent
@@ -807,7 +845,8 @@ RUN mkdir -p /tmp/pysmoke \
 # extra — Quarto's bundled `{ojs}` cells already render Observable Plot / OJS
 # (build-test verified). Framework is only for standalone data-app projects.
 # The `observable --version` call is the smoke test (fails the build if broken).
-RUN npm install -g @observablehq/framework@1.13.4 && observable --version
+RUN npm install -g @observablehq/framework@1.13.4 && observable --version \
+    && rm -rf /root/.npm
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── VS Code extensions, baked (ours + the launcher's whole list) ─────────────
@@ -940,7 +979,8 @@ RUN set -eu; \
     R -q -e 'pak::pkg_install(c("processx", "later", "jsonlite", "rstudioapi"))'; \
     R CMD INSTALL "$sess_dir"; \
     SESS_DIR="$sess_dir" R --vanilla -e 'stopifnot(requireNamespace("sess", quietly = TRUE)); f <- "Config/vscode-R/source-revision"; b <- read.dcf(file.path(Sys.getenv("SESS_DIR"), "DESCRIPTION"), c("Version", f)); i <- read.dcf(system.file("DESCRIPTION", package = "sess"), c("Version", f)); if (!is.na(b[1, f]) && !identical(b[1, f], i[1, f])) stop("baked sess source-revision ", i[1, f], " != bundled ", b[1, f], " — the extension would prompt to install"); if (utils::compareVersion(i[1, "Version"], b[1, "Version"]) < 0) stop("baked sess ", i[1, "Version"], " is OLDER than the bundled ", b[1, "Version"]); cat("SESS", i[1, "Version"], "OK (bundled", b[1, "Version"], "revision", if (is.na(b[1, f])) "n/a" else b[1, f], ")\n")'; \
-    R --vanilla -e 'stopifnot(requireNamespace("httpgd", quietly = TRUE)); cat("httpgd (r.plot.backend) OK\n")'
+    R --vanilla -e 'stopifnot(requireNamespace("httpgd", quietly = TRUE)); cat("httpgd (r.plot.backend) OK\n")'; \
+    rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 USER root
 RUN rm -rf /tmp/vscode-r-ext
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1099,6 +1139,23 @@ RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "ims.tutor
 # this (src/extension.ts) to fill the Tutorials panel. A learnr2 that loads
 # but cannot list vscode.tutorials means an empty panel for every student.
 RUN R --vanilla -e 'ts <- learnr2::available_tutorials(package = "vscode.tutorials"); stopifnot(is.data.frame(ts), nrow(ts) > 0); cat("LEARNR2 LISTING OK:", nrow(ts), "vscode.tutorials tutorials\n")'
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Image-size guard ─────────────────────────────────────────────────────────
+# Install debris must not ship (see "IMAGE SIZE" above the first pak call).
+# This sees only the final filesystem, so it cannot prove every layer was
+# clean, but it does catch the usual regression: a new install RUN added
+# without the trailing rm. Judged by size (10 MB each, 50 MB for /tmp), not
+# existence, because a smoke test may legitimately leave an empty directory
+# or a small config file behind. Prints the sizes either way.
+RUN set -eu; \
+    for d in /root/.cache/R/pkgcache /home/rstudio/.cache/R/pkgcache /root/.npm /root/.cache/pip /root/.grok /tmp; do \
+        [ -e "$d" ] || continue; \
+        mb="$(du -sm "$d" | cut -f1)"; limit=10; [ "$d" = /tmp ] && limit=50; \
+        echo "image-size guard: $d is ${mb} MB (limit ${limit})"; \
+        if [ "$mb" -gt "$limit" ]; then echo "image-size guard: $d holds install debris; delete it in the RUN that created it" >&2; ls -A "$d" >&2; exit 1; fi; \
+    done; \
+    echo "IMAGE-SIZE GUARD OK"
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Locale (en_US.UTF-8) and timezone (Etc/UTC) are inherited from the rocker base.
