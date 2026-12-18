@@ -944,19 +944,18 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # (2026-10-07-2).
 #
 # learnr2 comes from CRAN, i.e. from the snapshot (since v1.3.8; it was
-# GitHub HEAD while it had no release). vscode.tutorials and misc.tutorials
-# still carry `Remotes: PPBDS/learnr2`, which makes pak install the GitHub
-# copy, so the install.packages() call afterwards puts the snapshot's CRAN
-# build back and smoke test 1 fails the build if a GitHub copy survives. To
+# GitHub HEAD while it had no release). No course package names a GitHub
+# learnr2 in `Remotes:` any more (2026-12-18), so pak takes the snapshot's
+# build as an ordinary dependency; smoke test 1 fails the build if a GitHub
+# copy ever comes back. To
 # move learnr2 forward, bump P3M_SNAPSHOT. learnr2 SUGGESTS classic learnr;
 # nothing here installs Suggests of learnr2, and smoke test 1 fails if
 # learnr comes back (the Tutorials panel would list classic tutorials).
 USER rstudio
-ARG COURSE_PKG_REFRESH=2026-12-18b
+ARG COURSE_PKG_REFRESH=2026-12-18c
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
  && touch /tmp/.course-install-start \
  && R -q -e 'pak::pkg_install(c("PPBDS/vscode.tutorials", "PPBDS/misc.tutorials", "learnr2-tutorials/openintro.modern", "PPBDS/primer.data"), upgrade = TRUE, dependencies = TRUE)' \
- && R -q -e 'install.packages("learnr2")' \
  && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.course-install-start -size +5M -print -exec strip --strip-debug {} + \
  && rm -rf /tmp/.course-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 
