@@ -81,7 +81,7 @@ jobs:
       # is a deliberate edit: say in the commit what the extra space buys.
       - name: Image size report and budget
         env:
-          IMAGE_BUDGET_MB: "6000"
+          IMAGE_BUDGET_MB: "4000"
         run: |
           set -euo pipefail
           tag="${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
