@@ -605,7 +605,7 @@ RUN R --vanilla -e 'suppressPackageStartupMessages({library(ggplot2); library(gg
 ARG COURSE_DEPS_REFRESH=2026-12-19
 RUN echo "course-dependency refresh: ${COURSE_DEPS_REFRESH}" \
  && touch /tmp/.deps-install-start \
- && R -q -e 'course <- c("techne.tutorials", "openintro.modern", "primer.data", "learnr2"); pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern", "PPBDS/primer.data"), upgrade = TRUE, dependencies = TRUE); remove.packages(intersect(course, rownames(installed.packages())))' \
+ && R -q -e 'course <- c("techne.tutorials", "openintro.modern", "learnr2"); pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), upgrade = TRUE, dependencies = TRUE); remove.packages(intersect(course, rownames(installed.packages())))' \
  && R -q -e 'install.packages("learnr2"); stopifnot(requireNamespace("learnr2", quietly = TRUE))' \
  && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.deps-install-start -size +5M -print -exec strip --strip-debug {} + \
  && rm -rf /tmp/.deps-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
@@ -933,10 +933,10 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── Course packages (LAST install step: the one that changes) ───────────────
-# techne.tutorials and openintro.modern (Quarto tutorials on learnr2) and
-# primer.data (the data package the primer book needs), each from the HEAD
-# of its own GitHub repo. (Until v1.3.9 the tutorials came from
-# vscode.tutorials and misc.tutorials; techne.tutorials replaced both.) Their dependencies are already in
+# techne.tutorials and openintro.modern (Quarto tutorials on learnr2), each
+# from the HEAD of its own GitHub repo. (Until v1.3.9 the tutorials came
+# from vscode.tutorials and misc.tutorials, and primer.data was installed
+# for the primer book. PPBDS/primer now installs what its book needs.) Their dependencies are already in
 # the image (the "Course-package DEPENDENCIES" layer above), so this step
 # takes a minute or two. Nothing is refreshed at Codespace create: students
 # get exactly what this step baked.
@@ -960,13 +960,13 @@ USER rstudio
 ARG COURSE_PKG_REFRESH=2026-12-19
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
  && touch /tmp/.course-install-start \
- && R -q -e 'pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern", "PPBDS/primer.data"), upgrade = TRUE, dependencies = TRUE)' \
+ && R -q -e 'pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), upgrade = TRUE, dependencies = TRUE)' \
  && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.course-install-start -size +5M -print -exec strip --strip-debug {} + \
  && rm -rf /tmp/.course-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 
 # Smoke test 1: every course package and the knitr/rmarkdown chain load;
 # learnr2 is the CRAN build; classic learnr is absent.
-RUN R --vanilla -e 'for (p in c("techne.tutorials", "openintro.modern", "learnr2", "primer.data", "knitr", "rmarkdown")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p); d <- utils::packageDescription("learnr2"); if (identical(d$RemoteType, "github") || utils::packageVersion("learnr2") < "0.2.0") stop("learnr2 ", d$Version, " is not the CRAN build (RemoteType: ", d$RemoteType, ")"); if (requireNamespace("learnr", quietly = TRUE)) stop("learnr is installed but should not be: something pulled it back in (check the course packages and learnr2 dependencies)"); cat("course packages OK, learnr2", d$Version, "from CRAN, learnr absent\n")'
+RUN R --vanilla -e 'for (p in c("techne.tutorials", "openintro.modern", "learnr2", "knitr", "rmarkdown")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p); d <- utils::packageDescription("learnr2"); if (identical(d$RemoteType, "github") || utils::packageVersion("learnr2") < "0.2.0") stop("learnr2 ", d$Version, " is not the CRAN build (RemoteType: ", d$RemoteType, ")"); if (requireNamespace("learnr", quietly = TRUE)) stop("learnr is installed but should not be: something pulled it back in (check the course packages and learnr2 dependencies)"); cat("course packages OK, learnr2", d$Version, "from CRAN, learnr absent\n")'
 
 # Smoke test 1b: every Suggests of the course packages loads. Read from the
 # installed DESCRIPTIONs, so it follows those repos as they curate Suggests.
