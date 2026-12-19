@@ -602,10 +602,10 @@ RUN R --vanilla -e 'suppressPackageStartupMessages({library(ggplot2); library(gg
 # The strip pass removes debug symbols from any large shared library this
 # RUN compiled itself (none expected while every dependency has a snapshot
 # binary), and only those: rewriting an earlier layer's file ships it twice.
-ARG COURSE_DEPS_REFRESH=2026-12-18
+ARG COURSE_DEPS_REFRESH=2026-12-19
 RUN echo "course-dependency refresh: ${COURSE_DEPS_REFRESH}" \
  && touch /tmp/.deps-install-start \
- && R -q -e 'course <- c("vscode.tutorials", "misc.tutorials", "openintro.modern", "primer.data", "learnr2"); pak::pkg_install(c("PPBDS/vscode.tutorials", "PPBDS/misc.tutorials", "learnr2-tutorials/openintro.modern", "PPBDS/primer.data"), upgrade = TRUE, dependencies = TRUE); remove.packages(intersect(course, rownames(installed.packages())))' \
+ && R -q -e 'course <- c("techne.tutorials", "openintro.modern", "primer.data", "learnr2"); pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern", "PPBDS/primer.data"), upgrade = TRUE, dependencies = TRUE); remove.packages(intersect(course, rownames(installed.packages())))' \
  && R -q -e 'install.packages("learnr2"); stopifnot(requireNamespace("learnr2", quietly = TRUE))' \
  && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.deps-install-start -size +5M -print -exec strip --strip-debug {} + \
  && rm -rf /tmp/.deps-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
@@ -933,9 +933,10 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── Course packages (LAST install step: the one that changes) ───────────────
-# vscode.tutorials, misc.tutorials, openintro.modern (all Quarto tutorials on
-# learnr2) and primer.data (the data package the primer book needs), each
-# from the HEAD of its own GitHub repo. Their dependencies are already in
+# techne.tutorials and openintro.modern (Quarto tutorials on learnr2) and
+# primer.data (the data package the primer book needs), each from the HEAD
+# of its own GitHub repo. (Until v1.3.9 the tutorials came from
+# vscode.tutorials and misc.tutorials; techne.tutorials replaced both.) Their dependencies are already in
 # the image (the "Course-package DEPENDENCIES" layer above), so this step
 # takes a minute or two. Nothing is refreshed at Codespace create: students
 # get exactly what this step baked.
@@ -956,24 +957,22 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # nothing here installs Suggests of learnr2, and smoke test 1 fails if
 # learnr comes back (the Tutorials panel would list classic tutorials).
 USER rstudio
-ARG COURSE_PKG_REFRESH=2026-12-18c
+ARG COURSE_PKG_REFRESH=2026-12-19
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
  && touch /tmp/.course-install-start \
- && R -q -e 'pak::pkg_install(c("PPBDS/vscode.tutorials", "PPBDS/misc.tutorials", "learnr2-tutorials/openintro.modern", "PPBDS/primer.data"), upgrade = TRUE, dependencies = TRUE)' \
+ && R -q -e 'pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern", "PPBDS/primer.data"), upgrade = TRUE, dependencies = TRUE)' \
  && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.course-install-start -size +5M -print -exec strip --strip-debug {} + \
  && rm -rf /tmp/.course-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 
 # Smoke test 1: every course package and the knitr/rmarkdown chain load;
 # learnr2 is the CRAN build; classic learnr is absent.
-RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro.modern", "learnr2", "primer.data", "knitr", "rmarkdown")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p); d <- utils::packageDescription("learnr2"); if (identical(d$RemoteType, "github") || utils::packageVersion("learnr2") < "0.2.0") stop("learnr2 ", d$Version, " is not the CRAN build (RemoteType: ", d$RemoteType, ")"); if (requireNamespace("learnr", quietly = TRUE)) stop("learnr is installed but should not be: something pulled it back in (check the course packages and learnr2 dependencies)"); cat("course packages OK, learnr2", d$Version, "from CRAN, learnr absent\n")'
+RUN R --vanilla -e 'for (p in c("techne.tutorials", "openintro.modern", "learnr2", "primer.data", "knitr", "rmarkdown")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p); d <- utils::packageDescription("learnr2"); if (identical(d$RemoteType, "github") || utils::packageVersion("learnr2") < "0.2.0") stop("learnr2 ", d$Version, " is not the CRAN build (RemoteType: ", d$RemoteType, ")"); if (requireNamespace("learnr", quietly = TRUE)) stop("learnr is installed but should not be: something pulled it back in (check the course packages and learnr2 dependencies)"); cat("course packages OK, learnr2", d$Version, "from CRAN, learnr absent\n")'
 
 # Smoke test 1b: every Suggests of the course packages loads. Read from the
 # installed DESCRIPTIONs, so it follows those repos as they curate Suggests.
-RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro.modern")) { s <- utils::packageDescription(p, fields = "Suggests"); if (is.na(s)) next; deps <- trimws(sub("[(].*", "", strsplit(s, ",")[[1]])); for (d in deps[nzchar(deps)]) if (!requireNamespace(d, quietly = TRUE)) stop("Suggests smoke test: ", d, " (suggested by ", p, ") failed to load") }'
+RUN R --vanilla -e 'for (p in c("techne.tutorials", "openintro.modern")) { s <- utils::packageDescription(p, fields = "Suggests"); if (is.na(s)) next; deps <- trimws(sub("[(].*", "", strsplit(s, ",")[[1]])); for (d in deps[nzchar(deps)]) if (!requireNamespace(d, quietly = TRUE)) stop("Suggests smoke test: ", d, " (suggested by ", p, ") failed to load") }'
 
-# Smoke test 1c: duckdb is a snapshot binary and runs a query. The
-# misc.tutorials r4ds tutorials ship .duckdb data files (storage version 64,
-# readable by every duckdb since 0.10). A duckdb.so over 300 MB means it was
+# Smoke test 1c: duckdb is a snapshot binary and runs a query. A duckdb.so over 300 MB means it was
 # compiled from source with debug symbols: pak reached a live CRAN mirror
 # again (see "ONE R PACKAGE REPOSITORY"). Skipped if duckdb is ever dropped.
 RUN R --vanilla -e 'if (requireNamespace("duckdb", quietly = TRUE)) { con <- DBI::dbConnect(duckdb::duckdb()); x <- DBI::dbGetQuery(con, "select sum(i) as s from range(101) t(i)")$s; DBI::dbDisconnect(con, shutdown = TRUE); stopifnot(x == 5050); mb <- round(file.size(system.file("libs", "duckdb.so", package = "duckdb")) / 1e6); cat("duckdb", as.character(packageVersion("duckdb")), "query OK, duckdb.so", mb, "MB\n"); if (mb > 300) stop("duckdb.so is ", mb, " MB: it was compiled from source with debug symbols instead of installed as a snapshot binary") } else cat("duckdb not installed; skipped\n")'
@@ -1045,12 +1044,12 @@ RUN set -eux; \
 # (c) Every course package's tutorials must be discoverable through learnr2,
 # the way the R Tutorials extension lists them (catches a broken tutorial
 # package).
-RUN R --vanilla -e 'for (p in c("vscode.tutorials", "misc.tutorials", "openintro.modern")) { ts <- learnr2::available_tutorials(package = p); if (nrow(ts) == 0) stop("no tutorials found in ", p); cat("TUTORIALS OK:", p, nrow(ts), "\n") }'
+RUN R --vanilla -e 'for (p in c("techne.tutorials", "openintro.modern")) { ts <- learnr2::available_tutorials(package = p); if (nrow(ts) == 0) stop("no tutorials found in ", p); cat("TUTORIALS OK:", p, nrow(ts), "\n") }'
 
 # (d) The R Tutorials extension's own listing call must work: it runs exactly
 # this (src/extension.ts) to fill the Tutorials panel. A learnr2 that loads
-# but cannot list vscode.tutorials means an empty panel for every student.
-RUN R --vanilla -e 'ts <- learnr2::available_tutorials(package = "vscode.tutorials"); stopifnot(is.data.frame(ts), nrow(ts) > 0); cat("LEARNR2 LISTING OK:", nrow(ts), "vscode.tutorials tutorials\n")'
+# but cannot list techne.tutorials means an empty panel for every student.
+RUN R --vanilla -e 'ts <- learnr2::available_tutorials(package = "techne.tutorials"); stopifnot(is.data.frame(ts), nrow(ts) > 0); cat("LEARNR2 LISTING OK:", nrow(ts), "techne.tutorials tutorials\n")'
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── Runtime R repository: back to rocker's default ───────────────────────────
