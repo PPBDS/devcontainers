@@ -105,9 +105,10 @@ stopifnot(requireNamespace(probe, quietly = TRUE))
 remove.packages(probe)
 ok("rstudio can install packages")
 
-# Every installed package has its hard dependencies.
+# Every installed package has its run-time dependencies. (LinkingTo is
+# needed only to compile, and these are binaries.)
 ip <- installed.packages()
-deps <- tools::package_dependencies(rownames(ip), db = ip, which = c("Depends", "Imports", "LinkingTo"))
+deps <- tools::package_dependencies(rownames(ip), db = ip, which = c("Depends", "Imports"))
 missing <- setdiff(unlist(deps), rownames(ip))
 if (length(missing)) stop("missing dependencies: ", paste(missing, collapse = ", "))
 ok("no installed package is missing a dependency")
