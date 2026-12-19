@@ -96,7 +96,18 @@ if (!identical(b, i)) stop("installed sess revision ", i, " != bundled ", b)
 ok("sess matches the vscode-R bundle")
 
 # A student can install into the site library.
-install.packages("praise", repos = "https://cloud.r-project.org", quiet = TRUE)
-stopifnot(requireNamespace("praise", quietly = TRUE))
-remove.packages("praise")
+# The probe package must not already be in the image, or removing it would
+# break whatever depends on it.
+probe <- "fortunes"
+if (probe %in% rownames(installed.packages())) stop(probe, " is already installed; pick another probe")
+install.packages(probe, repos = "https://cloud.r-project.org", quiet = TRUE)
+stopifnot(requireNamespace(probe, quietly = TRUE))
+remove.packages(probe)
 ok("rstudio can install packages")
+
+# Every installed package has its hard dependencies.
+ip <- installed.packages()
+deps <- tools::package_dependencies(rownames(ip), db = ip, which = c("Depends", "Imports", "LinkingTo"))
+missing <- setdiff(unlist(deps), rownames(ip))
+if (length(missing)) stop("missing dependencies: ", paste(missing, collapse = ", "))
+ok("no installed package is missing a dependency")
