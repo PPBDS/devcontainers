@@ -1,22 +1,9 @@
 #!/usr/bin/env bash
 #
-# check-pins.sh — report every version this image pins against what upstream
-# currently ships, plus the consumer pins that must move with each release.
-# Read-only: it changes nothing. Run it before cutting a release (runbook
-# step 1 in CLAUDE.md) so the bumps are chosen deliberately instead of
-# noticed by accident. Dependabot cannot see Dockerfile ARG pins, Open VSX,
-# the P3M snapshot, or the GitHub-HEAD course packages, which is why this
-# script exists.
-#
-# Needs: bash, curl, python3, gh (logged in; used for GitHub release lookups
-# and for reading the consumer repos' pins). Lives outside the Docker build
-# context (.dockerignore keeps only the Dockerfile + requirements files).
-#
-# Output is one line per pin: "  <name>  <pinned> -> <latest>" with "  OK"
-# when they match and "  BUMP?" when they differ. Nothing here is a verdict —
-# a differing version is a prompt to read that tool's release notes, not an
-# instruction to bump (vscode-R pre-releases, for example, are deliberately
-# NOT followed; see the extension block in the Dockerfile).
+# Print every version this image pins next to what upstream ships now, and
+# the launcher's pin. Changes nothing. Run it before a release. A differing
+# version is a prompt to read release notes, not an instruction to bump.
+# Needs bash, curl, python3 and a logged-in gh.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -84,14 +71,10 @@ for r in PPBDS/techne.tutorials learnr2-tutorials/openintro.modern; do
   printf '  %-34s %s new commit(s), last %s\n' "$r" "$n" "$last"
 done
 
-# TWO places since 2026-10-31: the tutorial repos' student-env-render CI jobs
-# read the tag from codespace-starter's devcontainer.json at run time, so
-# they can never lag and are not listed here.
-echo "== Consumer pins (the TWO places; both must equal the latest release tag)"
+echo "== Launcher pin (must equal the latest release tag)"
 latest_tag="$(gh_latest PPBDS/devcontainers)"
 pin_of() { gh api "repos/$1/contents/$2" --jq .content 2>/dev/null | base64 -d | grep -oE 'ghcr\.io/ppbds/devcontainer:[0-9][0-9.]*' | head -1 | cut -d: -f2 || echo '?'; }
 row "PPBDS/codespace-starter"  "$(pin_of PPBDS/codespace-starter .devcontainer/devcontainer.json)" "$latest_tag"
-row "PPBDS/primer"             "$(pin_of PPBDS/primer .devcontainer/devcontainer.json)" "$latest_tag"
 
 echo "== Lockstep: launcher's vscode-R pin must equal VSCODE_R_VERSION"
 launcher_r="$(gh api repos/PPBDS/codespace-starter/contents/.devcontainer/devcontainer.json --jq .content 2>/dev/null | base64 -d | grep -oE 'reditorsupport\.r@[0-9.]+' | cut -d@ -f2 || echo '?')"
