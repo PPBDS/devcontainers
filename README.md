@@ -4,9 +4,7 @@ Container infrastructure for the PPBDS GitHub organization. This repo publishes 
 
     ghcr.io/ppbds/devcontainer
 
-It serves everyone: students taking the data science course (via [codespace-starter](https://github.com/PPBDS/codespace-starter)) and developers working on PPBDS packages.
-
-> **Note:** this image replaced the old `devcontainers/base`, `devcontainers/dev`, and `devcontainers/student` trio in v1.0.0. The old packages remain on GHCR at their final tags so existing pins keep working, but they receive no new versions — switch to `ghcr.io/ppbds/devcontainer`.
+It is the environment students get when they launch a Codespace from [codespace-starter](https://github.com/PPBDS/codespace-starter).
 
 ## Consuming
 
@@ -18,7 +16,7 @@ In a downstream repo's `.devcontainer/devcontainer.json`:
 }
 ```
 
-Replace `X.Y.Z` with the latest tag from the [releases page](https://github.com/PPBDS/devcontainers/releases). Pin to a specific semver tag — `:latest` floats with `main` and is not for student-facing (or, since 2026-07, package-repo) config.
+Replace `X.Y.Z` with the latest tag from the [releases page](https://github.com/PPBDS/devcontainers/releases). Pin to a specific tag: `:latest` moves with every build of `main`.
 
 ## Tag families
 
@@ -27,17 +25,15 @@ Replace `X.Y.Z` with the latest tag from the [releases page](https://github.com/
 
 ## What's inside
 
-- **R** — R 4.6 on Rocker's `r-ver` base (Ubuntu 26.04, no RStudio Server) with the tidyverse, the course packages (`techne.tutorials` and `openintro.modern`, Quarto tutorials on `learnr2`), `learnr2` itself (no classic `learnr`), the `arf` console, Quarto, `httpgd`, and `pak`.
-- **Modeling** — `tidymodels` plus the engines `randomForest`, `ranger` and `glmnet`. (`xgboost`, `lightgbm`, `catboost` and `brms`/Stan were removed in 1.3.9 to keep the image small; they are needed again for a second-semester course, and the Dockerfile says how to restore them.)
-- **Inference reporting & presentation** — `gt`, `marginaleffects`, `patchwork`, `easystats` (used throughout the primer book and tutorials).
-- **Mapping / census** — `sf` + `tidycensus` (with `tigris`) for census-tract maps, plus the [Kyle Walker](https://walker-data.com) toolkit: `mapgl` (token-free WebGL vector maps via MapLibre + CARTO styles), `crsuggest`, and `idbr`. Live census queries need a [free Census API key](https://api.census.gov/data/key_signup.html).
-- **Interactive web viz + Shinylive** — R htmlwidgets (`plotly`, `leaflet`, `DT`, `crosstalk`) and Python (`plotly`, `altair`, `folium`, `itables`) emit self-contained client-side JS; **Shinylive** (R & Python) runs Shiny apps as WebAssembly — everything publishes to static hosting (GitHub Pages).
-- **Images & animation** — R: `magick` (ImageMagick), `rsvg`, `webp`/`png`/`jpeg`, `ggimage`/`ggpattern`/`ggfx` for pictures and effects inside ggplot2, `gganimate` with both renderers (`gifski` for GIF, `av` for MP4), `transformr`, `camcorder`. Python: Pillow, scikit-image, imageio (+ ffmpeg). The `ffmpeg` CLI is installed, so matplotlib's animation writers work too.
-- **Python** — a data-science stack installed with [`uv`](https://docs.astral.sh/uv/) into `/opt/venv` from a pinned lockfile: numpy, pandas, matplotlib, seaborn, scikit-learn, statsmodels, jupyter, ipykernel, Pillow, scikit-image, imageio. Default `python` on `PATH`, registered Jupyter kernel, group-writable so `pip install` works.
-- **Observable** — Quarto's `{ojs}` cells render Observable Plot / OJS out of the box; the [Observable Framework](https://observablehq.com/framework/) CLI is installed for standalone data-app projects.
-- **Package development** — `devtools`, `pkgdown`, `roxygen2`, `testthat`, `usethis`, and the R CMD check toolchain (incl. `qpdf`).
-- **VS Code extensions, baked** — vscode-R 3.x (with its `sess` session bridge pre-installed), Quarto, Live Server, PDF viewer, Rainbow CSV, and the PPBDS R Tutorials extension are pre-extracted into the image, so a Codespace opens with everything in place and installs nothing at attach.
-- **AI coding assistants** — see below.
+- **R** 4.6 on Rocker's `r-ver` base (Ubuntu 26.04), with the `arf` console, Quarto, `httpgd` and `pak`.
+- **R packages**: the tidyverse, `tidymodels` with three light engines, tables and reporting (`gt`, `marginaleffects`, `easystats`), maps and census data (`sf`, `tidycensus`, `mapgl`), interactive output (`plotly`, `leaflet`, `shiny`, `shinylive`), images and animation (`magick`, `gganimate`), and package development (`devtools`, `pkgdown`). The full list is [image/r-packages.txt](image/r-packages.txt).
+- **Course packages**: `techne.tutorials` and `openintro.modern`, with every tutorial pre-rendered.
+- **Python** 3.12 at `/opt/venv`, from a pinned lockfile: numpy, pandas, matplotlib, seaborn, scikit-learn, statsmodels, Jupyter and more ([requirements.txt](requirements.txt)). `pip install` works.
+- **Observable Framework** for standalone data apps. Quarto's `{ojs}` cells need nothing extra.
+- **VS Code extensions**, baked and pinned: vscode-R, Quarto, Live Server, a PDF viewer, Rainbow CSV and R Tutorials. Nothing installs when a Codespace starts.
+- **AI coding assistants**: see below.
+
+`xgboost`, `lightgbm`, `catboost` and `brms` with Stan were removed to keep the image small. A second-semester course will need them; `image/r-packages.txt` says how to restore them.
 
 ## AI coding assistants
 
@@ -86,6 +82,6 @@ aider --model openrouter/google/gemini-2.5-flash
 
 For frontier-quality answers on hard problems, use `claude` directly (charged at Anthropic's rates) or `aider --model anthropic/claude-sonnet-4-6`.
 
-## Architecture and design rationale
+## How it is built
 
-See [CLAUDE.md](CLAUDE.md) and the comments in the [Dockerfile](Dockerfile) — the Dockerfile comments are the canonical record of what's installed and why.
+See [CLAUDE.md](CLAUDE.md) and the comments in the [Dockerfile](Dockerfile).

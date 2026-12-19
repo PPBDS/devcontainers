@@ -1,6 +1,6 @@
-# Build context is the repo root; only the Dockerfile and the two
-# requirements files matter to the build. Keep the context tiny.
+# The build context is the repo root; only these reach the build.
 *
 !Dockerfile
 !requirements.txt
 !requirements.lock
+!image/

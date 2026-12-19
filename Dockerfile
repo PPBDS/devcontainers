@@ -1,147 +1,87 @@
 # syntax=docker/dockerfile:1.7
 #
-# THE PPBDS devcontainer image — ghcr.io/ppbds/devcontainer.
+# ghcr.io/ppbds/devcontainer: the image behind PPBDS/codespace-starter.
 #
-# One image for everyone: students (launched via PPBDS/codespace-starter) and
-# developers working on PPBDS packages (PPBDS/primer).
-#
-# Order: system libraries and CLIs (root); the R stacks (root, then hardened,
-# then as rstudio); Python, Observable and the VS Code extensions; and LAST
-# the course packages, the one part that changes every week.
-#
-# Each version ARG is declared just above the step that uses it, not up
-# here. An ARG invalidates the build cache of every RUN below its
-# declaration, so a pin declared at the top turns any bump into a full
-# rebuild (until v1.3.7 they all were). scripts/check-pins.sh lists them.
+# Order: system libraries and command-line tools, R packages, Python, VS Code
+# extensions, and last the course packages, the one part that changes often.
+# Three rules keep the build fast and the image small:
+#  - Each version ARG sits just above the step that uses it. An ARG
+#    invalidates the cache of every RUN below it.
+#  - A RUN deletes its own caches and temporary files. A file deleted in a
+#    later RUN still ships in the earlier layer.
+#  - R packages come from one dated snapshot, so nothing compiles from source.
+# The lists and the tests live in image/.
 
-# Base: Rocker's r-ver devcontainer image (R, a C/C++ toolchain, the rstudio
-# user in group staff, pandoc, pak, devtools, httpgd, arf), pinned by digest:
-# R 4.6.2 on Ubuntu 26.04 ("resolute"). The :4.6 tag floats as Rocker
-# rebuilds; the digest freezes us at a known build. To bump: read the index
-# digest of :4.6 from GHCR, copy it in, commit deliberately. The R-version
-# smoke test near the bottom fails the build if a bump changes the R minor
-# version unnoticed.
-#
-# Until v1.3.8 the base was rocker's `tidyverse` devcontainer image (R 4.6.1
-# on Ubuntu 24.04), which also carries RStudio Server: 1.5 GB unpacked that
-# nothing in a Codespace uses. r-ver has no RStudio and no tidyverse; the
-# tidyverse set is installed below, from the snapshot like everything else.
+# Rocker's R-only devcontainer base, pinned by digest because the :4.6 tag
+# floats. To bump, copy the new index digest of :4.6 from GHCR.
 FROM ghcr.io/rocker-org/devcontainer/r-ver:4.6@sha256:e9ebf6110b9c1cf3c1002a21a2ef554fee21a7b3c2cd8cb49fd5352623acfa2f
 
-# Silence R's OpenTelemetry layer. shiny/knitr/promises import `otel`, and
-# without this every quarto render and learnr2 call in the build prints a red
-# "OpenTelemetry error: there is no package called 'otelsdk'". "none" selects
-# the no-op provider; nobody here wants traces.
-ENV OTEL_R_TRACES_EXPORTER=none
+# OTEL: stop R printing an OpenTelemetry error on every render.
+# PKG_SYSREQS: pak must not try to apt-get system libraries; students cannot
+#   sudo. New system libraries go in the apt list below.
+# BROWSER: there is no desktop. VS Code replaces this inside its terminals.
+ENV OTEL_R_TRACES_EXPORTER=none \
+    PKG_SYSREQS=false \
+    BROWSER=/usr/bin/true
 
-# System libraries needed by the R stacks below.
-#  - Geospatial: sf, terra, etc.
-#  - text shaping libs: ragg / textshaping (modern ggplot2 graphics)
-#  - cmake: build tool for source packages like fs (pulled in by the course packages)
-#  - libuv1-dev: fs >= 2.1.0 declares libuv as a sysreq. The P3M binary works
-#    without it, but pak prints a phantom "✖ Missing 1 system package:
-#    libuv1-dev" on every install that touches fs (i.e. nearly all of them) —
-#    same annoyance class as the libnode-dev story below, solved here by just
-#    baking the real (small) lib.
-#  - qpdf: required by `R CMD check --as-cran` for PDF manual checks.
-#  - The second group is what rocker's install_tidyverse.sh installs for the
-#    tidyverse set (xml2, curl, git2, database clients, image formats); the
-#    base no longer brings them.
-#  - Images + animation (for the R magick/gganimate block and the Python
-#    Pillow/imageio packages): libmagick++-dev + gsfonts (magick),
-#    librsvg2-dev (rsvg), libavfilter-dev (av — the ffmpeg libraries), and the
-#    ffmpeg CLI itself, which matplotlib's animation writers and imageio's
-#    MP4 path shell out to. (P3M ships Linux binaries of every R package in
-#    that block, so these are RUNTIME needs, not build-time; gifski's P3M
-#    binary needs no Rust toolchain.)
-# NOTE: libv8/libnode-dev is deliberately NOT installed here. The V8 R package
-# binary from Posit Package Manager is statically linked (bundled libv8) and
-# needs no system library, AND NodeSource's nodejs (installed below) ships
-# overlapping files that would remove a distro libnode-dev anyway. pak is told
-# the requirement is satisfied via the metadata-only libnode-dev-virtual package
-# further down — see that block for the full rationale.
+# System libraries for the R packages: geospatial (sf), fonts and text
+# shaping (ragg), image and video (magick, av, and the ffmpeg command),
+# database clients, and what the tidyverse set links against.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libgdal-dev \
-        libproj-dev \
-        libgeos-dev \
-        libudunits2-dev \
-        libfontconfig1-dev \
-        libharfbuzz-dev \
-        libfribidi-dev \
         cmake \
-        libuv1-dev \
-        qpdf \
-        libmagick++-dev \
-        gsfonts \
-        librsvg2-dev \
-        libavfilter-dev \
-        ffmpeg \
-        libxml2-dev \
-        libcairo2-dev \
-        libgit2-dev \
         default-libmysqlclient-dev \
+        ffmpeg \
+        gsfonts \
+        libavfilter-dev \
+        libcairo2-dev \
+        libcurl4-openssl-dev \
+        libfontconfig1-dev \
+        libfreetype6-dev \
+        libfribidi-dev \
+        libgdal-dev \
+        libgeos-dev \
+        libgit2-dev \
+        libharfbuzz-dev \
+        libjpeg-dev \
+        libmagick++-dev \
+        libpng-dev \
         libpq-dev \
+        libproj-dev \
+        librsvg2-dev \
         libsasl2-dev \
         libsqlite3-dev \
         libssh2-1-dev \
-        libxtst6 \
-        libcurl4-openssl-dev \
-        libfreetype6-dev \
-        libpng-dev \
         libtiff-dev \
-        libjpeg-dev \
+        libudunits2-dev \
+        libuv1-dev \
         libwebp-dev \
+        libxml2-dev \
+        libxtst6 \
+        qpdf \
         unixodbc-dev \
         xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# GitHub CLI, pinned from the release .deb, NOT apt: the cli.github.com apt
-# repo serves exactly one version (the current one), so an apt pin would fail
-# the build the day the next gh ships. The version check is the smoke test.
+# GitHub CLI, from its release .deb: the apt repository serves only the
+# newest version, so it cannot be pinned there.
 ARG GH_VERSION=2.103.2
-RUN set -eu; arch="$(dpkg --print-architecture)"; \
+RUN set -eu; \
     curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/gh.deb \
-        "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.deb"; \
+        "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_$(dpkg --print-architecture).deb"; \
     dpkg -i /tmp/gh.deb; \
     rm /tmp/gh.deb; \
     gh --version | grep -F "gh version ${GH_VERSION}"
 
-# AI coding-assistant CLIs: five tools across several providers; students
-# choose. All ship with NO credentials. Signing in on first run with the
-# matching account (a flat-rate plan) is the recommended path; an API key in
-# a Codespaces user secret (https://github.com/settings/codespaces) is the
-# fallback:
-#   - claude  (Claude Code, Anthropic) — a Claude plan, or ANTHROPIC_API_KEY
-#   - codex   (Codex CLI, OpenAI)      — a ChatGPT plan, or `codex login`
-#   - agy     (Antigravity CLI, Google)— a Google account, or GEMINI_API_KEY
-#                                        with "modelProvider": "gemini" in
-#                                        ~/.gemini/antigravity-cli/settings.json
-#   - grok    (Grok Build, xAI)        — a SuperGrok / X Premium+ plan
-#   - aider   (multi-provider)         — key-only: DeepSeek/OpenRouter/OpenAI/Anthropic
-#
-# Node hosts the npm CLIs (claude, codex, grok); it comes from NodeSource so
-# the major version is ours to pin. aider is a Python tool: `uv tool install`
-# puts it in its own venv under /opt/uv/tools with a shim in /usr/local/bin.
+# Node, for the npm-installed tools below.
 ARG NODE_MAJOR=24
 RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
-    && apt-get install -y --no-install-recommends \
-        nodejs \
+    && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Tell pak that the V8 R package's system requirement is satisfied. pak's
-# sysreqs database maps V8 to the Debian package "libnode-dev", but:
-#   (1) the V8 binary we get from Posit Package Manager is statically linked
-#       (bundled libv8) and needs no system library at all, and
-#   (2) NodeSource's nodejs (installed just above) ships overlapping files and
-#       removes any distro libnode-dev, so it can't be present anyway.
-# Without this, pak prints "✖ Missing 1 system package: libnode-dev" on every
-# student install that pulls in V8 (gt, …) — alarming noise
-# for beginners, even though nothing is actually missing. A metadata-only
-# package that Provides libnode-dev/libv8-dev satisfies pak's check the
-# canonical Debian way; it ships no files, so it coexists with NodeSource
-# nodejs. (Validated against student:0.6.1 to silence the message without
-# changing what is actually linked.) The trailing dpkg-query is a build-time
-# smoke test: fail the build if the Provides did not register.
+# pak believes the V8 R package needs Debian's libnode-dev. It does not (the
+# binary bundles its own), and the real libnode-dev conflicts with the Node
+# just installed. This empty package claims to provide it, so pak stops
+# warning students that a system package is missing.
 RUN mkdir -p /tmp/libnode-dev-virtual/DEBIAN \
     && printf '%s\n' \
         'Package: libnode-dev-virtual' \
@@ -149,36 +89,24 @@ RUN mkdir -p /tmp/libnode-dev-virtual/DEBIAN \
         'Architecture: all' \
         'Maintainer: PPBDS <noreply@ppbds.invalid>' \
         'Provides: libnode-dev, libv8-dev' \
-        'Description: Virtual provide for libnode-dev / libv8-dev' \
-        ' The V8 R package ships a bundled static libv8 and needs no system' \
-        ' library; this satisfies pak sysreqs without NodeSource-conflicting pkgs.' \
+        'Description: Empty package that provides libnode-dev and libv8-dev' \
         > /tmp/libnode-dev-virtual/DEBIAN/control \
     && dpkg-deb --build /tmp/libnode-dev-virtual /tmp/libnode-dev-virtual.deb \
     && dpkg -i /tmp/libnode-dev-virtual.deb \
     && rm -rf /tmp/libnode-dev-virtual /tmp/libnode-dev-virtual.deb \
     && dpkg-query -W -f='${Provides}\n' libnode-dev-virtual | grep -q libnode-dev
 
-# uv (Astral's Python installer/resolver), copied from its pinned image, and
-# a uv-managed CPython 3.12 under /opt/uv/python. Ubuntu 26.04's system
-# Python is 3.14; requirements.lock and aider are built and tested on 3.12,
-# so the image brings its own rather than re-resolving the whole Python stack
-# for 3.14. Used twice: aider just below, and the data-science venv
-# (/opt/venv) further down. The UV_* variables are set per command, not with
-# ENV, so a student's own uv keeps its defaults.
+# uv, and a uv-managed Python 3.12 for aider and the data-science environment
+# below. Ubuntu's own Python is 3.14, which the pinned Python packages were
+# not built for.
 COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /usr/local/bin/uv
 ARG PYTHON_VERSION=3.12
 RUN UV_PYTHON_INSTALL_DIR=/opt/uv/python uv python install --no-cache "${PYTHON_VERSION}" \
-    && "$(UV_PYTHON_INSTALL_DIR=/opt/uv/python uv python find "${PYTHON_VERSION}")" --version \
     && rm -rf /root/.cache/uv
 
-# The trailing rm drops install debris from this layer (see "IMAGE SIZE" at
-# the top of the R installs): npm's and uv's download caches, and
-# /root/.grok, a second copy of the grok binary that grok's postinstall
-# writes to the installing user's home. The `grok` command is a symlink to
-# the copy inside the npm package, and students cannot read /root anyway.
-
-# AI CLI versions, pinned so the baked versions cannot drift; bump
-# deliberately. (agy is pinned in its own block below.)
+# AI coding tools: claude, codex and grok from npm, aider in its own Python
+# environment. None ships with credentials; students sign in on first use.
+# /root/.grok is a second copy of the grok binary that its installer leaves.
 ARG CLAUDE_CODE_VERSION=2.1.310
 ARG CODEX_VERSION=0.164.0
 ARG GROK_VERSION=1.0.70
@@ -191,50 +119,32 @@ RUN npm install -g \
        uv tool install --no-cache --python "${PYTHON_VERSION}" "aider-chat==${AIDER_VERSION}" \
     && rm -rf /root/.npm /root/.cache/pip /root/.cache/uv /root/.grok
 
-# Pre-seed Codex CLI config for the runtime user (rstudio). The one setting
-# that matters for an immutable image:
-#   - check_for_update_on_startup=false: the CLI is a global npm install the
-#     runtime user can't overwrite, so a startup update check is pointless
-#     noise. The Codex docs say to disable it "when updates are centrally
-#     managed" — that's us; CODEX_VERSION above is the deliberate version knob.
-# Onboarding tooltips and analytics are left at their defaults. Codex rewrites
-# this file as students use it, so nothing here is locked.
+# codex: no update check at startup; students cannot update a baked tool.
 RUN install -d -o rstudio -g rstudio /home/rstudio/.codex \
-    && printf '%s\n' 'check_for_update_on_startup = false' \
-        > /home/rstudio/.codex/config.toml \
+    && printf '%s\n' 'check_for_update_on_startup = false' > /home/rstudio/.codex/config.toml \
     && chown rstudio:rstudio /home/rstudio/.codex/config.toml
 
-# Quarto. Use dpkg --print-architecture so the same Dockerfile works on
-# amd64 and arm64 builders.
 ARG QUARTO_VERSION=1.10.19
-RUN set -eux; \
-    arch="$(dpkg --print-architecture)"; \
+RUN set -eu; \
     curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/quarto.deb \
-        "https://github.com/quarto-dev/quarto-cli/releases/download/v${QUARTO_VERSION}/quarto-${QUARTO_VERSION}-linux-${arch}.deb"; \
+        "https://github.com/quarto-dev/quarto-cli/releases/download/v${QUARTO_VERSION}/quarto-${QUARTO_VERSION}-linux-$(dpkg --print-architecture).deb"; \
     dpkg -i /tmp/quarto.deb; \
     rm /tmp/quarto.deb; \
     quarto --version
 
-# Per-user installers, run as rstudio so the binaries land under
-# /home/rstudio (arf in ~/.cargo/bin, agy in ~/.local/bin):
-#  - arf: Rust-based R console; the launcher names it as r.consolePath.
-#  - agy: Antigravity CLI, PINNED since v1.3.9. Google's install.sh has no
-#    version option: it reads a manifest (version, url, sha512) from
-#    https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json
-#    and installs whatever that names, so agy used to float with every
-#    rebuild (239 MB to 367 MB between two builds). The RUN below does the
-#    installer's own steps against a fixed url and checksum: download,
-#    verify, extract `antigravity` to ~/.local/bin/agy, run `agy install`
-#    (shell setup). To bump: copy version, build id and sha512 from that
-#    manifest (check-pins.sh prints the current version).
+# arf (the R console) and agy (Google's Antigravity CLI) install into the
+# rstudio user's home; the symlinks give them a path that names no user.
+# agy has no package registry and its installer always fetches the newest
+# build, so the file is pinned by version, build id and checksum. All three
+# values come from the installer's manifest; scripts/check-pins.sh reads it.
 ARG ARF_VERSION=0.6.0
-USER rstudio
-RUN curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
-        "https://github.com/eitsupi/arf/releases/download/v${ARF_VERSION}/arf-console-installer.sh" | sh
 ARG AGY_VERSION=1.6.0
 ARG AGY_BUILD=6289397793030144
 ARG AGY_SHA512=213ec4765c6d34a570a65755ab67ffb3f64888be7481e2359873aaaa828a99bda23e8b982375a560d05026b52fa12a4750e791b129b78659a35a4fc0669ca843
+USER rstudio
 RUN set -eu; \
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
+        "https://github.com/eitsupi/arf/releases/download/v${ARF_VERSION}/arf-console-installer.sh" | sh; \
     mkdir -p "$HOME/.local/bin"; \
     curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/agy.tar.gz \
         "https://storage.googleapis.com/antigravity-public/antigravity-cli/${AGY_VERSION}-${AGY_BUILD}/linux-x64/cli_linux_x64.tar.gz"; \
@@ -242,661 +152,22 @@ RUN set -eu; \
     tar -xzf /tmp/agy.tar.gz -C /tmp antigravity; \
     install -m 755 /tmp/antigravity "$HOME/.local/bin/agy"; \
     rm -f /tmp/agy.tar.gz /tmp/antigravity; \
-    "$HOME/.local/bin/agy" install || true; \
-    "$HOME/.local/bin/agy" --version
+    "$HOME/.local/bin/agy" install || true
 USER root
-
-# Symlink both per-user binaries to a stable system path so consumer config
-# doesn't hard-code "/home/rstudio/...". If the image's default user ever
-# changes, only this Dockerfile needs updating, not every consumer. (-f: the
-# base ships its own, unpinned arf at /usr/local/bin/arf; ours replaces it.)
 RUN ln -sf /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
     && ln -s /home/rstudio/.local/bin/agy /usr/local/bin/agy
 
-# ONE R PACKAGE REPOSITORY FOR THE WHOLE BUILD (since v1.3.8): the dated P3M
-# snapshot, P3M_SNAPSHOT. rocker's Rprofile.site points R at P3M "latest",
-# which floats; this rewrites that line for the duration of the build, so
-# every pak / install.packages call below resolves against the same immutable
-# snapshot with no per-call options(repos = ...). The last step of this file
-# puts "latest" back, so a student's own installs behave as they always have.
-# The entry must stay NAMED CRAN: pak adds its own live mirror
-# (cran.rstudio.com) whenever no repo has that name. Until v1.3.7 three
-# installs set a repo named "P3M" and the other five used "latest"; with
-# upgrade = TRUE pak then compiled 14 dependencies from newer live-CRAN
-# source (duckdb 2.0.0 took an hour and produced a 1.17 GB duckdb.so).
-# Bump P3M_SNAPSHOT to move every R package forward together.
-ARG P3M_SNAPSHOT=2026-12-17
-RUN sed -i "s#https://p3m.dev/cran/__linux__/resolute/latest#https://packagemanager.posit.co/cran/__linux__/resolute/${P3M_SNAPSHOT}#" /usr/local/lib/R/etc/Rprofile.site \
- && grep -q "CRAN = 'https://packagemanager.posit.co/cran/__linux__/resolute/${P3M_SNAPSHOT}'" /usr/local/lib/R/etc/Rprofile.site \
- && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(names(r), "CRAN"), grepl("/resolute/[0-9]{4}-[0-9]{2}-[0-9]{2}$", r[["CRAN"]]))'
-
-# pak: fast parallel R package installer, used for every R install below.
-#
-# IMAGE SIZE: every RUN that calls pak ends by deleting what pak leaves
-# behind — its background process's temp dir (/tmp/Rtmp*, which holds a full
-# second copy of everything just installed) and its download cache
-# (~/.cache/R/pkgcache). A file deleted in a LATER layer still ships, so the
-# rm must be in the same RUN. Until v1.3.7 none of this was cleaned and it
-# came to about 6 GB of the 17.9 GB image. The guard at the bottom of this
-# file fails the build if a new install forgets. Cost to students: their
-# first pak install in a Codespace re-downloads the package index.
-RUN R -q -e 'install.packages("pak", repos = sprintf("https://r-lib.github.io/p/pak/stable/%s/%s/%s", .Platform$pkgType, R.Version()$os, R.Version()$arch))'
-
-# The tidyverse set: what rocker's install_tidyverse.sh adds to r-ver (the
-# old base ran it for us), installed here from the snapshot. Same package
-# list, so nothing a tutorial or the book loads goes missing.
-RUN R -q -e "pak::pkg_install(c('tidyverse', 'devtools', 'rmarkdown', 'BiocManager', 'vroom', 'gert', 'arrow', 'dbplyr', 'DBI', 'dtplyr', 'duckdb', 'nycflights13', 'Lahman', 'RMariaDB', 'RPostgres', 'RSQLite', 'fst'))" \
- && R -q -e 'suppressPackageStartupMessages(library(tidyverse)); cat("tidyverse", as.character(packageVersion("tidyverse")), "OK\n")' \
- && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
-
-# tidymodels and the light modeling engines. None of the engine packages
-# ships inside the tidymodels meta-package (parsnip only provides the
-# interface), so each backend is installed explicitly:
-#   - tidymodels  : the framework (parsnip/recipes/rsample/tune/yardstick/...)
-#   - randomForest, ranger, glmnet : tree and regularized engines
-#   - remotes     : small, and what a CatBoost install needs (see below)
-#
-# REMOVED in v1.3.9 (2026-12-18), to keep the image small: xgboost,
-# lightgbm, catboost, bonsai, and brms with Stan (rstan, StanHeaders, and
-# the BH / RcppEigen / RcppParallel headers). The first-semester course does
-# not use them. A SECOND-SEMESTER COURSE WILL NEED THEM BACK. To restore,
-# append to the pak call below
-#     'bonsai', 'xgboost', 'lightgbm', 'brms', 'BH', 'RcppEigen', 'RcppParallel'
-# (bonsai is the parsnip bridge for lightgbm and catboost; rstan's binary
-# skips its LinkingTo headers, and compiling a Stan model at runtime needs
-# them), and for CatBoost, which is not on CRAN, add to the same RUN
-#     R -q -e 'remotes::install_url("https://github.com/catboost/catboost/releases/download/v1.2.10/catboost-R-linux-x86_64-1.2.10.tgz", INSTALL_opts = c("--no-multiarch", "--no-test-load", "--no-staged-install"))'
-# (its pinned linux-x86_64 release binary; the image is amd64-only). Then
-# restore the smoke tests: load all of them, fit a 5-tree
-# boost_tree() |> set_engine("catboost") through bonsai (catboost installs
-# with --no-test-load, so only a fit proves it), and fit a tiny brms::brm()
-# so the build compiles a Stan program with the image's toolchain. `git show
-# v1.3.8:Dockerfile` has the exact lines. Cost when they were in: about
-# 150 MB compressed and two minutes of build.
-RUN R -q -e "pak::pkg_install(c('tidymodels', 'remotes', 'randomForest', 'ranger', 'glmnet'))" \
- && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
-
-# Inference-reporting + presentation packages. Used pervasively in BOTH
-# PPBDS/primer's book/ and its tutorials (audited 2026-07). Since the
-# course-package install below moved to dependencies = TRUE (2026-07),
-# gt/marginaleffects/easystats also arrive via the tutorial packages'
-# Imports/Suggests; this explicit block stays for patchwork (book-only,
-# in no tutorial package's Suggests) and as belt-and-suspenders for the
-# rest:
-#   - gt              : presentation-quality tables (1,100+ gt:: calls in the
-#                       book; a deliberate choice, not a transitive arrival)
-#   - marginaleffects : predictions/comparisons/slopes from fitted models —
-#                       the book's standard post-estimation workflow
-#   - patchwork       : ggplot composition ("p1 + p2")
-#   - easystats       : meta-package (parameters/performance/effectsize/see/…)
-#                       used across the tutorials
-RUN R -q -e "pak::pkg_install(c('gt', 'marginaleffects', 'patchwork', 'easystats'))" \
- && rm -rf /tmp/Rtmp* /root/.cache/R/pkgcache
-
-# Silence easystats' on-attach update nag. easystats' .onAttach queries CRAN
-# LIVE on every library(easystats) (up to a 10 s network wait) and prints a
-# red "✖ needs update / Restart the R-Session and update" banner whenever any
-# of its ten component packages is behind CRAN's newest SOURCE version. In an
-# immutable image built from P3M binaries (which lag CRAN by days, by design)
-# that banner is a permanent false alarm — same class as the libnode-dev
-# phantom — and it goads students into ad-hoc easystats_update() runs that
-# churn the baked library.
-#
-# TRAP (do not "simplify" this to EASYSTATS_QUIET=1): easystats' kill switch
-# returns from .onAttach BEFORE the code that attaches the ten component
-# packages (they are Imports, attached manually inside .onAttach). The env
-# var alone would silently stop library(easystats) from attaching
-# parameters/effectsize/…, breaking the tutorials' usage pattern. So we set
-# the quiet option AND register an attach hook that re-attaches the
-# components ourselves: same attach behavior, no banner, no CRAN round-trip.
-# Lives in Rprofile.site, so it applies to every non-vanilla R session (the
-# smoke test below runs WITHOUT --vanilla for exactly that reason).
-RUN cat >> /usr/local/lib/R/etc/Rprofile.site <<'EOF'
-
-# easystats: no on-attach CRAN check/update nag; keep component auto-attach.
-# See the easystats block in the PPBDS/devcontainers Dockerfile.
-options(easystats.quiet = TRUE)
-setHook(packageEvent("easystats", "attach"), function(pkgname, libpath) {
-  for (p in c("insight", "datawizard", "bayestestR", "correlation",
-              "effectsize", "modelbased", "parameters", "performance",
-              "report", "see")) {
-    suppressPackageStartupMessages(
-      library(p, character.only = TRUE, warn.conflicts = FALSE)
-    )
-  }
-})
-EOF
-
-# Smoke test: attaching easystats (site profile active, hence no --vanilla)
-# must attach the component packages and print NO update nag.
-RUN out="$(R -q -e 'library(easystats); stopifnot(all(paste0("package:", c("effectsize", "parameters", "performance", "see")) %in% search())); cat("easystats attach OK\n")' 2>&1)" \
-    && echo "$out" \
-    && echo "$out" | grep -q "easystats attach OK" \
-    && ! echo "$out" | grep -q "Restart the R-Session"
-
-# httpgd (graphics device for the VS Code R extension) is intentionally
-# NOT installed here: the rocker devcontainer base already bakes it in via
-# its r-packages feature ("packages": "httpgd"), so a second install was
-# pure redundancy. Do not re-add it. The smoke test at the bottom of this
-# Dockerfile asserts httpgd loads, so if a future base image ever drops
-# it, the build fails loudly here instead of students hitting a missing
-# graphics device at runtime.
-
-# Headless container: there is no desktop, so anything that tries to open a
-# browser fails. BROWSER is a no-op here; VS Code overrides it with its own
-# helper inside integrated terminals, which is how R's browseURL() and
-# learnr2 reach the student's browser.
-#
-# xdg-open is what tools in the EXTENSION HOST use: Live Server opens its tab
-# through the `opn` npm package, which runs xdg-open on Linux. A stub that
-# just exits means "Open with Live Server" never opens a tab
-# (codespace-starter #74/#75). So the stub forwards the URL to the VS Code
-# client: first through the BROWSER helper the VS Code server exports, then
-# through `code` on PATH, then by locating a server install. It stays a
-# silent no-op when no VS Code server is attached (image build, plain
-# docker, JetBrains). The launcher must also name this stub in
-# liveServer.settings.AdvanceCustomBrowserCmdLine: Live Server's default
-# launch never reaches xdg-open.
-RUN cat > /usr/local/bin/xdg-open <<'EOF' && chmod +x /usr/local/bin/xdg-open
-#!/bin/sh
-# PPBDS headless devcontainer: forward URLs to the VS Code client when a
-# VS Code server is attached; otherwise do nothing. See the Dockerfile in
-# PPBDS/devcontainers (headless workarounds block).
-[ -n "${1:-}" ] || exit 0
-url="$1"
-# 0. Codespaces: build the forwarded address ourselves. VS Code's helper is
-#    supposed to rewrite http://127.0.0.1:PORT/... to the forwarded
-#    https://<codespace>-PORT.<domain>/... on the way to the client, and it
-#    does for opens from a terminal, but an open that originates in the
-#    extension host (Live Server) silently opens nothing — verified in a
-#    live Codespace 2026-10-24: a public URL opened a tab, the localhost
-#    form did not, the forwarded form did. The two variables are set in
-#    every Codespace container; outside Codespaces the URL passes through.
-if [ -n "${CODESPACE_NAME:-}" ] && [ -n "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-}" ]; then
-  case "$url" in
-    http://127.0.0.1:*|http://localhost:*|http://0.0.0.0:*)
-      rest="${url#http://*:}"; port="${rest%%/*}"; port="${port%%\?*}"; path="${rest#"$port"}"
-      case "$port" in ""|*[!0-9]*) ;; *) url="https://${CODESPACE_NAME}-${port}.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}${path}" ;; esac ;;
-  esac
-fi
-# 1. VS Code's own browser helper. The server exports BROWSER=<server>/bin/
-#    helpers/browser.sh into BOTH the extension host and integrated terminals
-#    (vscode src/vs/server/node/extensionHostConnection.ts); the image's
-#    BROWSER=/usr/bin/true is only what non-VS-Code consumers see.
-case "${BROWSER:-}" in
-  ""|/usr/bin/true|/bin/true) ;;
-  *) [ -x "$BROWSER" ] && exec "$BROWSER" "$url" ;;
-esac
-# 2. The remote `code` CLI, which the server prepends to PATH for the same
-#    two environments; it needs the IPC hook the server sets.
-[ -n "${VSCODE_IPC_HOOK_CLI:-}" ] || exit 0
-if command -v code >/dev/null 2>&1; then exec code --openExternal "$url"; fi
-# 3. Last resort: find a server install by path (contains the VS Code
-#    commit hash, so globbed; newest first).
-# shellcheck disable=SC2012  # fixed system paths, newest server first
-cli="$(ls -dt /vscode/bin/*/bin/remote-cli/code /vscode/bin/*/*/bin/remote-cli/code \
-            "${HOME:-/home/rstudio}"/.vscode-server/bin/*/bin/remote-cli/code \
-            "${HOME:-/home/rstudio}"/.vscode-remote/bin/*/bin/remote-cli/code 2>/dev/null | head -1)"
-[ -n "$cli" ] && [ -x "$cli" ] && exec "$cli" --openExternal "$url"
-exit 0
-EOF
-ENV BROWSER=/usr/bin/true
-
-# Smoke test: with no VS Code server attached the stub is a fast, silent
-# no-op (this is the build-time and plain-docker case); with a BROWSER
-# helper present it hands the URL to that helper, which is the attached
-# VS Code case in miniature. Also checks it is valid sh.
-RUN sh -n /usr/local/bin/xdg-open \
-    && out="$(xdg-open 'http://127.0.0.1:5500/analysis.html' 2>&1)" && test -z "$out" \
-    && printf '#!/bin/sh\necho "helper got: $1"\n' > /tmp/fake-browser.sh && chmod +x /tmp/fake-browser.sh \
-    && out="$(BROWSER=/tmp/fake-browser.sh xdg-open 'http://127.0.0.1:5500/analysis.html' 2>&1)" \
-    && test "$out" = "helper got: http://127.0.0.1:5500/analysis.html" \
-    && out="$(BROWSER=/tmp/fake-browser.sh CODESPACE_NAME=my-space GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN=app.github.dev xdg-open 'http://127.0.0.1:5500/analysis.html' 2>&1)" \
-    && test "$out" = "helper got: https://my-space-5500.app.github.dev/analysis.html" \
-    && out="$(BROWSER=/tmp/fake-browser.sh CODESPACE_NAME=my-space GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN=app.github.dev xdg-open 'https://example.org/x' 2>&1)" \
-    && test "$out" = "helper got: https://example.org/x" \
-    && rm -f /tmp/fake-browser.sh \
-    && echo "XDG-OPEN STUB (no-op without a server; forwards to BROWSER helper; Codespaces localhost rewrite) OK"
-
-# All R installs above ran as root, so the resulting package dirs are
-# root-owned with group-read-only permissions. Restore rocker's convention
-# of group-writable site-library so the runtime user (rstudio, in staff
-# group) can install/update packages — and so package-load paths that
-# touch lock files or caches don't trip permission errors.
-#
-# Two hardenings, both for the same failure class (a root pak run poisons
-# the library for later non-root installs; see the rstudio-user rationale
-# below):
-#  - rm -rf _cache: pkgdepends locks site-library/_cache/<pkg>.lock during
-#    installs. Locks created by ROOT here are group-unreadable (root's
-#    umask), and a later rstudio-user pak run then dies with
-#    "filelock::lock(): Cannot open lock file: Permission denied" — this
-#    broke the student build (2026-07). The dir is pure scratch; delete it.
-#  - g+rwX (not just g+w): write alone leaves group-READ missing on any
-#    file root created without it, and no traverse on such dirs.
-RUN rm -rf /usr/local/lib/R/site-library/_cache \
-    && chmod -R g+rwX /usr/local/lib/R/site-library
-
-# Never let pak try to `sudo apt-get install` system requirements. The system
-# libraries our packages need are baked above; pak running as the non-root
-# rstudio user can't sudo, and (e.g. for V8's libnode-dev) it even mis-detects
-# baked libs as missing and tries anyway, which fails the build / postCreate /
-# a student's runtime install. With this off pak still PRINTS any sysreqs but
-# builds against the baked libs. (Add new system deps to the apt block at the
-# top, not via pak.) Applies to the rstudio-user installs below, to
-# codespace-starter's postCreateCommand, and to runtime installs.
-ENV PKG_SYSREQS=false
-
-# ── Everything below installs as rstudio, not root ───────────────────────────
-# This is the design fix for a class of permissions bugs: when pak runs as
-# root, it drops lock files in site-library as -rw--w---- (group write but no
-# read, due to root's restrictive umask), which then blocks every subsequent
-# install by the non-root rstudio user with "filelock::lock(): Permission
-# denied". Running as rstudio in the first place means the lock files get a
-# normal umask and never poison the library for later installs.
-#
-# This relies on rocker's site-library being drwxrwsr-x with group=staff and
-# rstudio in the staff group (plus the g+rwX hardening above).
-USER rstudio
-
-# Package-development R packages, for the developers who work on PPBDS
-# packages in this image. The load check is the smoke test.
-RUN R -q -e 'pak::pkg_install(c("devtools", "pkgdown", "roxygen2", "testthat", "usethis"))' \
-    && R --vanilla -e 'for (p in c("devtools", "pkgdown", "roxygen2", "testthat", "usethis")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)' \
-    && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
-
-# Smoke test 2: rstudio can install a fresh package into site-library
-# without permission errors. Catches the "root-built image leaves
-# unwritable lock files" regression at build time instead of at
-# first-student-pak-call time. praise is tiny (~5KB) and dependency-free.
-RUN R --vanilla -e 'install.packages("praise", repos = "https://cloud.r-project.org"); if (!requireNamespace("praise", quietly = TRUE)) stop("rstudio cannot install into site-library — check site-library permissions above")' \
- && R --vanilla -e 'remove.packages("praise")'
-
-# R interactive-visualisation + Shinylive packages — htmlwidgets for "fancy"
-# interactive output that still publishes to STATIC hosting (GitHub Pages):
-# plotly + leaflet (charts/maps), DT (interactive tables), crosstalk (client-
-# side linking/filtering, no server); plus shiny + shinylive, which compile a
-# Shiny app to WebAssembly (webR) so it too runs on a static host. pak via P3M
-# Linux binaries — fast (~16 s, ~70 MB). (Python equivalents — plotly/altair/
-# folium/itables/shiny/shinylive — are in requirements.lock.)
-RUN R -q -e 'pak::pkg_install(c("plotly", "leaflet", "DT", "crosstalk", "shiny", "shinylive"))' \
-    && R --vanilla -e 'for (p in c("plotly","leaflet","DT","crosstalk","shiny","shinylive")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)' \
-    && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
-
-# Mapping / census stack — NYT-style tract maps (dot-density, choropleths):
-# sf (vector geodata; links against the GDAL/PROJ/GEOS/udunits system libs
-# baked above) and tidycensus (ACS/decennial data + geometry in one call;
-# pulls in tigris for TIGER shapefiles). Students need a free Census API key
-# for live tidycensus queries. P3M Linux binaries, so this is fast. The
-# interactive path needs nothing more: leaflet (above) draws sf objects, and
-# free CARTO basemap tiles substitute for Mapbox.
-#
-# Plus the rest of the Kyle Walker toolkit:
-#  - mapgl:     MapLibre/Mapbox GL htmlwidgets — WebGL vector maps (the NYT
-#               look) with NO token via maplibre() + CARTO styles; publishes
-#               static to GitHub Pages like every other htmlwidget here.
-#  - crsuggest: suggests the right projected CRS for a dataset — the one-
-#               function answer to the #1 beginner mapping confusion.
-#  - idbr:      Census International Data Base (population pyramids, country
-#               time series); uses the same Census API key as tidycensus.
-# Deliberately NOT mapboxapi: it requires a per-student Mapbox account/token.
-RUN R -q -e 'pak::pkg_install(c("sf", "tidycensus", "mapgl", "crsuggest", "idbr"))' \
-    && R --vanilla -e 'for (p in c("sf","tidycensus","tigris","mapgl","crsuggest","idbr")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)' \
-    && R --vanilla -e 'library(sf); p <- st_sfc(st_polygon(list(rbind(c(0,0), c(1,0), c(1,1), c(0,1), c(0,0)))), crs = 4326); pts <- st_sample(p, 10); stopifnot(length(pts) == 10); cat("sf geometry ops OK\n")' \
-    && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
-
-# Images + animation (since v1.1.6). The standard R toolkit for working with
-# pictures and for animating plots; system libs are in the apt block above.
-#   - magick:     ImageMagick bindings — read/write/resize/annotate/compose
-#                 any raster format; the hub everything else here plugs into
-#   - rsvg, webp, png, jpeg: format readers/writers magick and ggplot2
-#                 helpers lean on (rsvg renders SVG to raster)
-#   - ggimage, ggpattern, ggfx: pictures, image fills, and filters (glow,
-#                 shadow, blur) INSIDE ggplot2
-#   - gganimate:  animate a ggplot by a time/state variable; rendered by
-#   - gifski (GIF) and av (MP4 via ffmpeg) — both renderers, so students
-#                 can pick the format their target (web page vs. slide) needs
-#   - transformr: shape tweening for gganimate on polygons/paths/sf
-#   - camcorder:  records every plot made in a session into a GIF of the
-#                 build-up — a teaching device as much as an output
-# Deliberately NOT imager (needs X11; overlaps magick). P3M Linux binaries.
-# (Python equivalents — Pillow, scikit-image, imageio(+ffmpeg) — are in
-# requirements.lock; the ffmpeg CLI is apt-installed for matplotlib.)
-RUN R -q -e 'pak::pkg_install(c("magick", "rsvg", "webp", "png", "jpeg", "ggimage", "ggpattern", "ggfx", "gganimate", "gifski", "av", "transformr", "camcorder"))' \
-    && R --vanilla -e 'for (p in c("magick","rsvg","webp","png","jpeg","ggimage","ggpattern","ggfx","gganimate","gifski","av","transformr","camcorder")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)' \
-    && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
-
-# Smoke test: a PNG round trip + an SVG render through the real ImageMagick
-# and librsvg links (a load check passes even when the system lib is absent
-# at the version the binary wants — the first image_read is what fails).
-RUN R --vanilla -e 'library(magick); f <- tempfile(fileext = ".png"); image_write(image_blank(20, 10, "red"), f); i <- image_info(image_read(f)); stopifnot(i$width == 20, i$height == 10); s <- tempfile(fileext = ".png"); rsvg::rsvg_png(charToRaw("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"><rect width=\"8\" height=\"8\"/></svg>"), s); stopifnot(file.size(s) > 0); cat("magick + rsvg OK\n")'
-
-# Smoke test: gganimate end to end through BOTH renderers — a tiny GIF via
-# gifski and a tiny MP4 via av. This is the student path (animate() +
-# anim_save()) and the only proof the ffmpeg libraries actually link.
-RUN R --vanilla -e 'suppressPackageStartupMessages({library(ggplot2); library(gganimate)}); d <- data.frame(x = rep(1:3, 2), y = c(1, 2, 3, 3, 2, 1), t = rep(1:2, each = 3)); p <- ggplot(d, aes(x, y)) + geom_point() + transition_states(t); g <- tempfile(fileext = ".gif"); anim_save(g, animate(p, nframes = 4, fps = 2, width = 100, height = 100, renderer = gifski_renderer())); stopifnot(file.size(g) > 0); m <- tempfile(fileext = ".mp4"); anim_save(m, animate(p, nframes = 4, fps = 2, width = 100, height = 100, renderer = av_renderer())); stopifnot(file.size(m) > 0); cat("gganimate gif (gifski) + mp4 (av) OK\n")'
-
-# ── Course-package DEPENDENCIES (stable layer) ──────────────────────────────
-# The course packages change weekly; what they depend on (duckdb, arrow, sf,
-# the tidyverse upgrades, every Suggests entry) hardly ever does, and it is
-# by far the bigger download. So the dependencies are installed HERE, in a
-# layer that stays cached, and the course packages themselves are installed
-# in the LAST install step of this file (search "COURSE_PKG_REFRESH"). A
-# course-package refresh then rebuilds only that last step and the
-# pre-render, not the Python stack, the extensions and everything else that
-# used to sit below it (until v1.3.7 a refresh rebuilt about half the image).
-#
-# How: install the course packages with all their dependencies, then remove
-# the course packages again in the same RUN, so the layer holds only the
-# dependencies and nothing here needs a hand-kept list. A dependency a
-# course package adds later is simply installed by the last step; bump
-# COURSE_DEPS_REFRESH now and then to fold such additions back into this
-# layer (it rebuilds everything below it, so not on every release).
-#
-# upgrade = TRUE: bring the packages rocker installed up to the snapshot's
-# versions, so a binary built against a newer xfun (etc.) loads.
-# dependencies = TRUE: also each course package's Suggests (top level only).
-# That is the contract (2026-07): a tutorial package's Suggests list IS the
-# set of packages students need at tutorial runtime; smoke test 1b loads
-# every entry. openintro.modern was PPBDS/ims.tutorials until 2026-12-15.
-# The strip pass removes debug symbols from any large shared library this
-# RUN compiled itself (none expected while every dependency has a snapshot
-# binary), and only those: rewriting an earlier layer's file ships it twice.
-ARG COURSE_DEPS_REFRESH=2026-12-19
-RUN echo "course-dependency refresh: ${COURSE_DEPS_REFRESH}" \
- && touch /tmp/.deps-install-start \
- && R -q -e 'course <- c("techne.tutorials", "openintro.modern", "learnr2"); pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), upgrade = TRUE, dependencies = TRUE); remove.packages(intersect(course, rownames(installed.packages())))' \
- && R -q -e 'install.packages("learnr2"); stopifnot(requireNamespace("learnr2", quietly = TRUE))' \
- && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.deps-install-start -size +5M -print -exec strip --strip-debug {} + \
- && rm -rf /tmp/.deps-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
-
-USER root
-
-# ── Python data-science stack ────────────────────────────────────────────────
-# Lets students do data science in Python too, not just R: numpy/pandas
-# (wrangling), matplotlib/seaborn (plots), scikit-learn (ML), statsmodels
-# (regression/inference — the lm() analog), and jupyter/ipykernel (notebooks;
-# also what Quarto's Python engine and the VS Code Jupyter extension drive).
-# We pin the full dependency tree in requirements.lock (generated from
-# requirements.txt via `uv pip compile`); edit the .txt and recompile to
-# bump versions.
-#
-# Installed with uv (Astral's fast resolver/installer) into a venv at /opt/venv:
-#   --seed        → put pip/setuptools/wheel IN the venv, so students can plain
-#                   `pip install` more packages (uv venvs omit pip by default).
-#   --python 3.12 → the uv-managed CPython installed near the top (see
-#                   there for why not the system Python).
-#   chgrp staff + g+w → make the venv group-writable (rstudio is in staff), the
-#                   same treatment R's site-library gets, so a student's
-#                   `pip install` actually has somewhere to write.
-# /opt/venv goes first on PATH, so `python`/`pip`/`jupyter` are the venv's.
-# Quarto runs Python via the jupyter engine (ipykernel) — no reticulate needed.
-# We still set RETICULATE_PYTHON so that IF someone installs R's reticulate
-# (not baked in) it bridges to this same venv rather than a separate Python.
-COPY requirements.lock /tmp/requirements.lock
-COPY requirements.txt /tmp/requirements.txt
-
-# Lock-staleness guard: every top-level package in requirements.txt must appear
-# in the lock, so editing the .txt and forgetting to re-run `uv pip compile`
-# fails the build instead of silently shipping a stale lock. Presence-only (no
-# version comparison), so it never false-fails when PyPI publishes new
-# transitive versions.
-RUN set -eu; \
-    while IFS= read -r line; do \
-        case "$line" in ''|\#*) continue ;; esac; \
-        pkg="${line%%[=<>!~ ]*}"; \
-        grep -qiE "^${pkg}==" /tmp/requirements.lock \
-          || { echo "requirements.lock is STALE: '${pkg}' is in requirements.txt but not the lock — run: uv pip compile requirements.txt -o requirements.lock" >&2; exit 1; }; \
-    done < /tmp/requirements.txt
-
-RUN UV_PYTHON_INSTALL_DIR=/opt/uv/python uv venv --seed --python "${PYTHON_VERSION}" /opt/venv \
-    && uv pip install --python /opt/venv/bin/python --no-cache -r /tmp/requirements.lock \
-    && /opt/venv/bin/python -m ipykernel install --prefix /usr/local \
-         --name python3 --display-name "Python (data science)" \
-    && rm -f /opt/venv/lib/python3.*/site-packages/imageio_ffmpeg/binaries/ffmpeg-* \
-    && chgrp -R staff /opt/venv \
-    && chmod -R g+w /opt/venv \
-    && rm /tmp/requirements.lock /tmp/requirements.txt
-# IMAGEIO_FFMPEG_EXE: the imageio-ffmpeg wheel bundles its own 80 MB ffmpeg;
-# the apt ffmpeg is already installed, so the bundled copy is deleted above
-# (same RUN) and imageio is pointed at the system one. Smoke test 1 checks it.
-ENV PATH=/opt/venv/bin:$PATH \
-    RETICULATE_PYTHON=/opt/venv/bin/python \
-    IMAGEIO_FFMPEG_EXE=/usr/bin/ffmpeg
-
-# Smoke test 1: the whole stack must import (catches a bad lock / ABI break at
-# build time instead of at a student's first import).
-RUN python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version" && python -c "import numpy, pandas, matplotlib, seaborn, sklearn, statsmodels, ipykernel, plotly, altair, folium, itables, shiny, shinylive, PIL, skimage, imageio, imageio_ffmpeg, subprocess; exe = imageio_ffmpeg.get_ffmpeg_exe(); assert exe == '/usr/bin/ffmpeg', exe; subprocess.run([exe, '-version'], check=True, capture_output=True); print('py-ds stack OK, imageio uses', exe)"
-
-# Smoke test 1b: images + animation end to end — a Pillow round trip, and a
-# matplotlib animation saved as GIF (PillowWriter) and MP4 (FFMpegWriter,
-# which shells out to the apt-installed ffmpeg CLI). This is the student
-# path; an import check cannot tell whether ffmpeg is actually on PATH.
-RUN python - <<'PY'
-import os, tempfile
-import numpy as np
-from PIL import Image
-import matplotlib; matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-from matplotlib.animation import FuncAnimation, PillowWriter, FFMpegWriter
-d = tempfile.mkdtemp()
-p = os.path.join(d, "a.png"); Image.new("RGB", (20, 10), "red").save(p)
-assert Image.open(p).size == (20, 10)
-fig, ax = plt.subplots(figsize=(1, 1)); ln, = ax.plot([], [])
-anim = FuncAnimation(fig, lambda i: ln.set_data([0, i], [0, i]), frames=3)
-g = os.path.join(d, "a.gif"); anim.save(g, writer=PillowWriter(fps=2)); assert os.path.getsize(g) > 0
-m = os.path.join(d, "a.mp4"); anim.save(m, writer=FFMpegWriter(fps=2)); assert os.path.getsize(m) > 0
-print("Pillow + matplotlib gif/mp4 OK")
-PY
-
-# Smoke test 2: a non-root student (rstudio, in staff) can pip-install into the
-# venv — the Python analog of the R 'praise' test above. --seed gave the venv a
-# pip; the group-writable perms let rstudio use it.
-RUN su rstudio -c "/opt/venv/bin/pip install --no-cache-dir --quiet cowsay" \
-    && /opt/venv/bin/python -c "import cowsay; print('rstudio-can-install OK')" \
-    && /opt/venv/bin/pip uninstall -y --quiet cowsay
-
-# Smoke test 3: Quarto renders a Python chunk through the jupyter engine,
-# from the CLI, as rstudio. This is the student-facing Python path: the
-# launcher installs no Python editor extensions, and this test is the proof
-# that nothing students do depends on them. The chunk writes a file, so the
-# test shows the chunk EXECUTED with pandas importable, not merely that
-# quarto emitted a document.
-#
-# PATH is passed through explicitly because `su rstudio -c` resets it
-# (login.defs), dropping /opt/venv/bin; Quarto would then find the system
-# python3, which has no jupyter. Students are unaffected: their terminals
-# inherit the container ENV.
-RUN mkdir -p /tmp/pysmoke \
- && printf '%s\n' \
-      '---' \
-      'title: py-engine smoke' \
-      'format: html' \
-      '---' \
-      '' \
-      '```{python}' \
-      'import pandas as pd' \
-      'open("/tmp/pysmoke/chunk-ran", "w").write(str(int(pd.Series([1, 2, 3]).sum())))' \
-      '```' \
-      > /tmp/pysmoke/smoke.qmd \
- && chown -R rstudio /tmp/pysmoke \
- && su rstudio -c "cd /tmp/pysmoke && PATH='$PATH' quarto render smoke.qmd --to html" \
- && test -f /tmp/pysmoke/smoke.html \
- && grep -qx '6' /tmp/pysmoke/chunk-ran \
- && echo "quarto python-chunk render OK" \
- && rm -rf /tmp/pysmoke
-# ─────────────────────────────────────────────────────────────────────────────
-
-# ── Observable Framework ─────────────────────────────────────────────────────
-# Observable's open-source static-site generator for interactive data apps and
-# dashboards (JavaScript front-end + any-language back-end). Adds the
-# `observable` CLI (`observable create`, `observable preview`, `observable
-# build`). Node is already present (installed above for the AI CLIs); ~84 MB.
-#
-# NOTE: interactive Observable charts INSIDE a Quarto document need NOTHING
-# extra — Quarto's bundled `{ojs}` cells already render Observable Plot / OJS
-# (build-test verified). Framework is only for standalone data-app projects.
-# The `observable --version` call is the smoke test (fails the build if broken).
-RUN npm install -g @observablehq/framework@1.13.4 && observable --version \
-    && rm -rf /root/.npm
-# ─────────────────────────────────────────────────────────────────────────────
-
-# ── VS Code extensions, baked (ours + the launcher's whole list) ─────────────
-# Pre-extracted into the VS Code server's extensions dir, so the editor
-# loads them from the first window paint and installs NOTHING at attach.
-#  - Why not list them in devcontainer.json only: that installs from the
-#    Microsoft Marketplace at attach, a round trip on every launch and about
-#    30 s in which the Activity Bar is incomplete and no R terminal exists
-#    while the banner already says READY. Ours (PPBDS.vscode-r-tutorials) is
-#    not on the Marketplace at all; we publish to Open VSX.
-#  - Why not a vsix install at attach: an extension installed into a running
-#    window shows no Activity Bar icon until the window reloads.
-# Sources: Open VSX, except vscode-R, whose stable releases Open VSX does not
-# carry reliably; it comes from its GitHub release asset (r-<ver>.vsix).
-# A .vsix is a zip with the payload under extension/; the dir name follows
-# VS Code's publisher.name-version convention, lowercased. Non-VS-Code
-# consumers simply ignore ~/.vscode-remote.
-#
-# PINNED against auto-update. A baked directory alone leaves VS Code free to
-# auto-update the extension after attach, and `extensions.autoUpdate` is
-# application-scoped, so the launcher cannot turn it off. What VS Code does
-# honour is the per-extension `pinned` flag in the extensions directory's
-# metadata file, extensions.json, so the loop writes a record per extension
-# with the Marketplace uuid/publisher ids VS Code would have recorded itself
-# (the case table). The launcher's `reditorsupport.r@<version>` entry does
-# not do this: it only picks what to install at create, and nothing installs
-# because the directory is already there. Keep the case table in step with
-# the loop.
-#
-# Updating any extension is therefore an image release: bump the ARG here
-# and, for vscode-R, the launcher pin (keep the two in lockstep). vscode-R
-# bundles the `sess` R package, baked from this same .vsix in the next
-# block, which is why the vscode-R .vsix is kept at /tmp/vscode-r-ext. After
-# a vscode-R bump, check plot(1:10) AND ?mean in a fresh Codespace before
-# repinning: a stable release has shipped with both viewers broken (3.2.1).
-# To ship a new version of ours: `ovsx publish` by hand, bump RT_EXT_VERSION.
-ARG RT_EXT_VERSION=1.3.0
-ARG VSCODE_R_VERSION=3.2.2
-ARG R_SYNTAX_EXT_VERSION=0.1.5
-ARG QUARTO_EXT_VERSION=1.139.0
-ARG LIVESERVER_EXT_VERSION=5.7.10
-ARG PDF_EXT_VERSION=1.2.2
-ARG RAINBOW_CSV_EXT_VERSION=3.24.1
-RUN set -eux; \
-    for spec in \
-        "PPBDS/vscode-r-tutorials/${RT_EXT_VERSION}" \
-        "REditorSupport/r/${VSCODE_R_VERSION}" \
-        "REditorSupport/r-syntax/${R_SYNTAX_EXT_VERSION}" \
-        "quarto/quarto/${QUARTO_EXT_VERSION}" \
-        "ritwickdey/LiveServer/${LIVESERVER_EXT_VERSION}" \
-        "tomoki1207/pdf/${PDF_EXT_VERSION}" \
-        "mechatroner/rainbow-csv/${RAINBOW_CSV_EXT_VERSION}"; \
-    do \
-        pub="${spec%%/*}"; rest="${spec#*/}"; name="${rest%%/*}"; ver="${rest#*/}"; \
-        url="https://open-vsx.org/api/${pub}/${name}/${ver}/file/${pub}.${name}-${ver}.vsix"; \
-        if [ "$pub.$name" = "REditorSupport.r" ]; then url="https://github.com/REditorSupport/vscode-R/releases/download/v${ver}/r-${ver}.vsix"; fi; \
-        dest="/home/rstudio/.vscode-remote/extensions/$(printf '%s.%s-%s' "$pub" "$name" "$ver" | tr '[:upper:]' '[:lower:]')"; \
-        curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/ext.vsix "$url"; \
-        rm -rf /tmp/ext; python3 -m zipfile -e /tmp/ext.vsix /tmp/ext; \
-        mkdir -p "$dest"; cp -R /tmp/ext/extension/. "$dest/"; \
-        test -f "$dest/package.json"; \
-        python3 -c "import json, sys; v = json.load(open('$dest/package.json'))['version']; sys.exit(0 if v == '$ver' else ('unexpected version for $pub.$name: ' + v))"; \
-        if [ "$pub.$name" = "REditorSupport.r" ]; then rm -rf /tmp/vscode-r-ext; mv /tmp/ext /tmp/vscode-r-ext; fi; \
-        rm -rf /tmp/ext.vsix /tmp/ext; \
-        case "$pub.$name" in \
-            REditorSupport.r)         g="4dfff9f4-ff9b-47bb-b0d1-c54e18d8febb|e361ca93-f309-41ab-9a77-8a4a9c10c6d1|REditorSupport" ;; \
-            REditorSupport.r-syntax)  g="69e0a24d-f5ef-485f-bca2-4dbef825005d|e361ca93-f309-41ab-9a77-8a4a9c10c6d1|REditorSupport" ;; \
-            quarto.quarto)            g="a1be81fc-0f3a-4f2e-92ee-3fdc7ab96c73|b21355c9-18d2-46e4-95da-d2d98de81e96|Quarto" ;; \
-            ritwickdey.LiveServer)    g="46cc5bbd-b098-4568-9b87-f91e07d26f2d|17fd9a78-e430-4a78-add2-ade4a8830352|Ritwick Dey" ;; \
-            tomoki1207.pdf)           g="6db08635-0c6a-45ba-9a4b-8c3e192c63c2|36dae390-559e-4374-bca8-a49ec1616c36|tomoki1207" ;; \
-            mechatroner.rainbow-csv)  g="3792588c-3d35-442d-91ea-fe6a755e8155|0d5438b6-325a-4f88-aa28-6192aa2cf2a6|mechatroner" ;; \
-            PPBDS.vscode-r-tutorials) g="959ecd0d-2a3a-44e1-9d05-57daaadf7d11|00290cd8-4697-4abc-848c-6e398a7682e9|Preceptor's Primer for Bayesian Data Science" ;; \
-            *) echo "no gallery ids for $pub.$name — add them to the case table" >&2; exit 1 ;; \
-        esac; \
-        EXT_ID="$(printf '%s.%s' "$pub" "$name" | tr '[:upper:]' '[:lower:]')" EXT_VER="$ver" EXT_DIR="$(basename "$dest")" EXT_G="$g" \
-        python3 -c 'import json, os; u, pid, pname = os.environ["EXT_G"].split("|"); d = os.environ["EXT_DIR"]; print(json.dumps({"identifier": {"id": os.environ["EXT_ID"], "uuid": u}, "version": os.environ["EXT_VER"], "location": {"$mid": 1, "path": "/home/rstudio/.vscode-remote/extensions/" + d, "scheme": "file"}, "relativeLocation": d, "metadata": {"id": u, "publisherDisplayName": pname, "publisherId": pid, "isPreReleaseVersion": False, "pinned": True}}))' >> /tmp/ext-entries.jsonl; \
-        echo "EXTENSION $pub.$name $ver OK"; \
-    done; \
-    python3 -c 'import json; e = [json.loads(l) for l in open("/tmp/ext-entries.jsonl")]; json.dump(e, open("/home/rstudio/.vscode-remote/extensions/extensions.json", "w"), indent=2)'; \
-    rm -f /tmp/ext-entries.jsonl; \
-    chown -R rstudio:rstudio /home/rstudio/.vscode-remote; \
-    ls /home/rstudio/.vscode-remote/extensions
-
-# Smoke test: the pinned-metadata file lists every baked extension, each
-# pinned, each pointing at a directory that exists. (See the PINNED block
-# in the comment above for why this file exists.)
-RUN python3 - <<'PYSMOKE'
-import json, os
-entries = json.load(open("/home/rstudio/.vscode-remote/extensions/extensions.json"))
-assert len(entries) == 7, f"expected 7 baked extensions, found {len(entries)}"
-for e in entries:
-    assert os.path.isdir(e["location"]["path"]), e["location"]["path"]
-    assert e["relativeLocation"] == os.path.basename(e["location"]["path"]), e["relativeLocation"]
-    assert e["metadata"]["pinned"] is True, e["identifier"]["id"] + " is not pinned"
-    assert e["identifier"]["id"] == e["identifier"]["id"].lower(), e["identifier"]["id"]
-print("EXTENSIONS.JSON OK:", ", ".join(e["identifier"]["id"] + "@" + e["version"] + " pinned" for e in entries))
-PYSMOKE
-# ─────────────────────────────────────────────────────────────────────────────
-
-# ── sess: vscode-R 3.x's session bridge, baked from the SAME .vsix ───────────
-# vscode-R >= 3.0 talks to an R session through its bundled `sess` R package
-# (not on CRAN). A sess that does not match the bundle makes the extension
-# prompt "install sess?" at every R-terminal start, so sess is installed
-# from the .vsix's own copy. The match is by the DESCRIPTION field
-# `Config/vscode-R/source-revision` (a git-tree hash; R/attach_sess.R accepts
-# any sess on .libPaths() carrying the same value), not by version number;
-# R CMD INSTALL preserves the field and the smoke test enforces equality.
-# The source dir has moved inside the .vsix before, so it is located by its
-# DESCRIPTION. Its Imports come from the snapshot first, so R CMD INSTALL
-# never reaches for a repository itself.
-USER rstudio
-RUN set -eu; \
-    sess_dir="$(dirname "$(find /tmp/vscode-r-ext/extension -path '*/sess/DESCRIPTION' | head -1)")"; \
-    test -f "$sess_dir/DESCRIPTION" || { echo "bundled sess not found in the vscode-R .vsix" >&2; exit 1; }; \
-    echo "bundled sess at $sess_dir"; \
-    R -q -e 'pak::pkg_install(c("processx", "later", "jsonlite", "rstudioapi"))'; \
-    R CMD INSTALL "$sess_dir"; \
-    SESS_DIR="$sess_dir" R --vanilla -e 'stopifnot(requireNamespace("sess", quietly = TRUE)); f <- "Config/vscode-R/source-revision"; b <- read.dcf(file.path(Sys.getenv("SESS_DIR"), "DESCRIPTION"), c("Version", f)); i <- read.dcf(system.file("DESCRIPTION", package = "sess"), c("Version", f)); if (!is.na(b[1, f]) && !identical(b[1, f], i[1, f])) stop("baked sess source-revision ", i[1, f], " != bundled ", b[1, f], " — the extension would prompt to install"); if (utils::compareVersion(i[1, "Version"], b[1, "Version"]) < 0) stop("baked sess ", i[1, "Version"], " is OLDER than the bundled ", b[1, "Version"]); cat("SESS", i[1, "Version"], "OK (bundled", b[1, "Version"], "revision", if (is.na(b[1, f])) "n/a" else b[1, f], ")\n")'; \
-    R --vanilla -e 'stopifnot(requireNamespace("httpgd", quietly = TRUE)); cat("httpgd (r.plot.backend) OK\n")'; \
-    rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
-USER root
-RUN rm -rf /tmp/vscode-r-ext
-# ─────────────────────────────────────────────────────────────────────────────
-
-# NOTE: no Workspace Trust pre-seed. Every security.workspace.trust.* setting
-# is application-scoped, read only from the web client's browser-side user
-# settings, so nothing in an image, a devcontainer.json or a container script
-# can suppress the "Do you trust the authors?" modal. Students click "Trust
-# Folder & Continue". Do not re-add anything on this path.
-
-# ── First-run terminal notice: EMPTY on purpose ─────────────────────────────
-# The devcontainers base prints this file once, in the first terminal of a
-# new Codespace. Its bash.bashrc hook tests only that the file EXISTS; with
-# no file it falls back to GitHub's stock "Welcome to Codespaces" blurb,
-# hence an empty file. The launcher prints its own ready banner from
-# ~/.bashrc in that same terminal, so any text here would sit above it.
+# Small fixes for a container with no desktop:
+#  - xdg-open forwards URLs to the VS Code client (Live Server needs it).
+#  - An empty first-run notice replaces GitHub's "Welcome to Codespaces" text.
+#  - `quarto create` gets --no-open, or it opens a second browser tab.
+#  - library(easystats) checks CRAN and nags to update on every attach. Its
+#    quiet option also stops it attaching its component packages, so a hook
+#    attaches them.
+COPY --chmod=755 image/xdg-open /usr/local/bin/xdg-open
 RUN : > /usr/local/etc/vscode-dev-containers/first-run-notice.txt
+RUN cat >> /etc/bash.bashrc <<'BASHRC'
 
-# Smoke test: the file exists (so the stock blurb stays suppressed) and is
-# EMPTY (so nothing prints above the banner).
-RUN test -f /usr/local/etc/vscode-dev-containers/first-run-notice.txt \
-    && test ! -s /usr/local/etc/vscode-dev-containers/first-run-notice.txt \
-    && echo "FIRST-RUN NOTICE (empty) OK"
-# ─────────────────────────────────────────────────────────────────────────────
-
-# ── `quarto create` never opens a duplicate editor tab ───────────────────────
-# `quarto create` opens the new project in the editor it runs inside: it
-# detects VS Code from TERM_PROGRAM == "vscode" and runs `code <path>` with
-# no reuse flag, which in the Codespaces web client opens a SECOND browser
-# tab of the same Codespace. `--no-open` prevents it. A blanket alias is
-# wrong (render/preview/publish reject unknown options), so a bash FUNCTION
-# appends `--no-open` only to `create`, and only when none of --open,
-# --open=<editor> or --no-open was given. Interactive shells only
-# (/etc/bash.bashrc); the Quarto VS Code extension execs the binary by path
-# and is unaffected.
-RUN cat >> /etc/bash.bashrc <<'EOF'
-
-# PPBDS: keep `quarto create` from opening a duplicate editor tab in Codespaces.
 quarto() {
     if [ "${1-}" = "create" ]; then
         for a in "$@"; do
@@ -907,174 +178,119 @@ quarto() {
         command quarto "$@"
     fi
 }
-EOF
+BASHRC
+RUN cat >> /usr/local/lib/R/etc/Rprofile.site <<'RPROFILE'
 
-# Smoke test: an interactive shell sees the function, and it forwards.
-RUN bash -ic 'type quarto | grep -q "is a function" && quarto --version' \
-    && echo "QUARTO CREATE SHIM OK"
-# ─────────────────────────────────────────────────────────────────────────────
+options(easystats.quiet = TRUE)
+setHook(packageEvent("easystats", "attach"), function(pkgname, libpath) {
+  for (p in c("insight", "datawizard", "bayestestR", "correlation",
+              "effectsize", "modelbased", "parameters", "performance",
+              "report", "see")) {
+    suppressPackageStartupMessages(
+      library(p, character.only = TRUE, warn.conflicts = FALSE)
+    )
+  }
+})
+RPROFILE
 
-# ── devcontainer.metadata label: inherited extension lists REMOVED ──────────
-# The rocker base carries an OCI label, `devcontainer.metadata`, that the
-# devcontainer tooling (and so Codespaces) MERGES into the effective config
-# at attach, including `customizations.vscode.extensions`. Inherited as is,
-# it asks every account for two extensions: RDebugger.r-debugger (which,
-# next to vscode-R 3.x, raises a "legacy r.rpath setting" warning) and an
-# UNPINNED REditorSupport.r, a standing request for the Marketplace's latest
-# vscode-R that competes with the launcher's pin. We bake every extension we
-# want, so the label must contribute none. A LABEL here REPLACES the
-# inherited value. Kept: the feature ids (informational) and
-# `remoteUser: rstudio`, which is load-bearing: it is what makes the
-# Codespace run as rstudio. Dropped besides the extensions: rocker's editor
-# settings (the launcher sets the ones we want). build.yml verifies the
-# pushed image's label after every build. If the base ever adds metadata we
-# want, add it here deliberately, never by inheritance.
-LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-utils:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/pandoc:1\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-rig:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-packages:2\"},{\"remoteUser\":\"rstudio\"}]"
-# ─────────────────────────────────────────────────────────────────────────────
+# One R repository for the whole build: a dated snapshot of Posit Package
+# Manager, which serves ready-built binaries. The entry must stay named
+# CRAN, or pak adds a live CRAN mirror and compiles newer versions from
+# source. The end of this file points R back at "latest" for students.
+ARG P3M_SNAPSHOT=2026-12-17
+RUN sed -i "s#https://p3m.dev/cran/__linux__/resolute/latest#https://packagemanager.posit.co/cran/__linux__/resolute/${P3M_SNAPSHOT}#" /usr/local/lib/R/etc/Rprofile.site \
+ && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(names(r), "CRAN"), grepl("/resolute/[0-9]{4}-[0-9]{2}-[0-9]{2}$", r[["CRAN"]]))'
 
-# ── Course packages (LAST install step: the one that changes) ───────────────
-# techne.tutorials and openintro.modern (Quarto tutorials on learnr2), each
-# from the HEAD of its own GitHub repo. (Until v1.3.9 the tutorials came
-# from vscode.tutorials and misc.tutorials, and primer.data was installed
-# for the primer book. PPBDS/primer now installs what its book needs.) Their dependencies are already in
-# the image (the "Course-package DEPENDENCIES" layer above), so this step
-# takes a minute or two. Nothing is refreshed at Codespace create: students
-# get exactly what this step baked.
-#
-# CACHE-BUST KNOB. Docker caches a RUN by its text, so a rebuild with no
-# Dockerfile change reuses this layer and ships STALE course packages (a
-# "refresh" release once finished in 28 s as a full cache hit, 2026-07-27).
-# Bump COURSE_PKG_REFRESH in any release that should pick up new commits.
-# It only has to CHANGE: a second refresh on one day takes a suffix
-# (2026-10-07-2).
-#
-# learnr2 comes from CRAN, i.e. from the snapshot (since v1.3.8; it was
-# GitHub HEAD while it had no release). No course package names a GitHub
-# learnr2 in `Remotes:` any more (2026-12-18), so pak takes the snapshot's
-# build as an ordinary dependency; smoke test 1 fails the build if a GitHub
-# copy ever comes back. To
-# move learnr2 forward, bump P3M_SNAPSHOT. learnr2 SUGGESTS classic learnr;
-# nothing here installs Suggests of learnr2, and smoke test 1 fails if
-# learnr comes back (the Tutorials panel would list classic tutorials).
+# R packages: everything in image/r-packages.txt, in one step. The chmod
+# lets the rstudio user (in group staff) install and update packages later;
+# _cache holds lock files that root would leave unreadable to that user.
+COPY image/r-packages.txt /tmp/r-packages.txt
+RUN R -q -e 'p <- trimws(readLines("/tmp/r-packages.txt")); pak::pkg_install(p[nzchar(p) & !startsWith(p, "#")], upgrade = TRUE)' \
+ && rm -rf /usr/local/lib/R/site-library/_cache \
+ && chmod -R g+rwX /usr/local/lib/R/site-library \
+ && rm -rf /tmp/r-packages.txt /tmp/Rtmp* /root/.cache/R/pkgcache
+
+# Python data-science environment at /opt/venv, from the pinned
+# requirements.lock (regenerate with `uv pip compile requirements.txt`). The
+# loop fails the build if requirements.txt names a package the lock lacks.
+# --seed adds pip, and the venv is group-writable, so students can pip
+# install. The ffmpeg bundled with imageio duplicates the system one.
+COPY requirements.txt requirements.lock /tmp/
+RUN set -eu; \
+    grep -E '^[A-Za-z]' /tmp/requirements.txt | while IFS= read -r line; do \
+        pkg="${line%%[=<>!~ ]*}"; \
+        grep -qiE "^${pkg}==" /tmp/requirements.lock || { echo "requirements.lock is stale: ${pkg} is missing" >&2; exit 1; }; \
+    done; \
+    UV_PYTHON_INSTALL_DIR=/opt/uv/python uv venv --seed --python "${PYTHON_VERSION}" /opt/venv; \
+    uv pip install --python /opt/venv/bin/python --no-cache -r /tmp/requirements.lock; \
+    /opt/venv/bin/python -m ipykernel install --prefix /usr/local --name python3 --display-name "Python (data science)"; \
+    rm -f /opt/venv/lib/python3.*/site-packages/imageio_ffmpeg/binaries/ffmpeg-*; \
+    chgrp -R staff /opt/venv; \
+    chmod -R g+w /opt/venv; \
+    rm -rf /tmp/requirements.txt /tmp/requirements.lock /root/.cache/uv
+ENV PATH=/opt/venv/bin:$PATH \
+    RETICULATE_PYTHON=/opt/venv/bin/python \
+    IMAGEIO_FFMPEG_EXE=/usr/bin/ffmpeg
+
+# Observable Framework, for standalone data apps. Quarto's own {ojs} cells
+# need nothing extra.
+RUN npm install -g @observablehq/framework@1.13.4 && observable --version \
+    && rm -rf /root/.npm
+
+# VS Code extensions, baked and pinned so nothing installs or updates when a
+# Codespace starts. Updating one means bumping its ARG here; vscode-R must
+# also match the launcher's pin. See image/bake-extensions.sh.
+ARG RT_EXT_VERSION=1.3.0
+ARG VSCODE_R_VERSION=3.2.2
+ARG R_SYNTAX_EXT_VERSION=0.1.5
+ARG QUARTO_EXT_VERSION=1.139.0
+ARG LIVESERVER_EXT_VERSION=5.7.10
+ARG PDF_EXT_VERSION=1.2.2
+ARG RAINBOW_CSV_EXT_VERSION=3.24.1
+COPY image/bake-extensions.sh /tmp/bake-extensions.sh
 USER rstudio
+RUN bash /tmp/bake-extensions.sh \
+        "PPBDS/vscode-r-tutorials/${RT_EXT_VERSION}" \
+        "REditorSupport/r/${VSCODE_R_VERSION}" \
+        "REditorSupport/r-syntax/${R_SYNTAX_EXT_VERSION}" \
+        "quarto/quarto/${QUARTO_EXT_VERSION}" \
+        "ritwickdey/LiveServer/${LIVESERVER_EXT_VERSION}" \
+        "tomoki1207/pdf/${PDF_EXT_VERSION}" \
+        "mechatroner/rainbow-csv/${RAINBOW_CSV_EXT_VERSION}"
+
+# The base image's label asks Codespaces to install an unpinned vscode-R at
+# attach. This replaces it: no extensions, and the user stays rstudio.
+# build.yml checks the label on the pushed image.
+LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-utils:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/pandoc:1\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-rig:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-packages:2\"},{\"remoteUser\":\"rstudio\"}]"
+
+# Course packages, from GitHub, with the packages they suggest
+# (dependencies = TRUE): a tutorial package's Suggests are what its tutorials
+# load. learnr2 comes from the snapshot as an ordinary dependency. Docker
+# reuses this layer until its text changes, so change COURSE_PKG_REFRESH to
+# pick up new commits. Then pre-render every tutorial, so a student's first
+# launch of one is instant.
 ARG COURSE_PKG_REFRESH=2026-12-19
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
- && touch /tmp/.course-install-start \
  && R -q -e 'pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), upgrade = TRUE, dependencies = TRUE)' \
- && find /usr/local/lib/R/site-library -name '*.so' -newer /tmp/.course-install-start -size +5M -print -exec strip --strip-debug {} + \
- && rm -rf /tmp/.course-install-start /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
-
-# Smoke test 1: every course package and the knitr/rmarkdown chain load;
-# learnr2 is the CRAN build; classic learnr is absent.
-RUN R --vanilla -e 'for (p in c("techne.tutorials", "openintro.modern", "learnr2", "knitr", "rmarkdown")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p); d <- utils::packageDescription("learnr2"); if (identical(d$RemoteType, "github") || utils::packageVersion("learnr2") < "0.2.0") stop("learnr2 ", d$Version, " is not the CRAN build (RemoteType: ", d$RemoteType, ")"); if (requireNamespace("learnr", quietly = TRUE)) stop("learnr is installed but should not be: something pulled it back in (check the course packages and learnr2 dependencies)"); cat("course packages OK, learnr2", d$Version, "from CRAN, learnr absent\n")'
-
-# Smoke test 1b: every Suggests of the course packages loads. Read from the
-# installed DESCRIPTIONs, so it follows those repos as they curate Suggests.
-RUN R --vanilla -e 'for (p in c("techne.tutorials", "openintro.modern")) { s <- utils::packageDescription(p, fields = "Suggests"); if (is.na(s)) next; deps <- trimws(sub("[(].*", "", strsplit(s, ",")[[1]])); for (d in deps[nzchar(deps)]) if (!requireNamespace(d, quietly = TRUE)) stop("Suggests smoke test: ", d, " (suggested by ", p, ") failed to load") }'
-
-# Smoke test 1c: duckdb is a snapshot binary and runs a query. A duckdb.so over 300 MB means it was
-# compiled from source with debug symbols: pak reached a live CRAN mirror
-# again (see "ONE R PACKAGE REPOSITORY"). Skipped if duckdb is ever dropped.
-RUN R --vanilla -e 'if (requireNamespace("duckdb", quietly = TRUE)) { con <- DBI::dbConnect(duckdb::duckdb()); x <- DBI::dbGetQuery(con, "select sum(i) as s from range(101) t(i)")$s; DBI::dbDisconnect(con, shutdown = TRUE); stopifnot(x == 5050); mb <- round(file.size(system.file("libs", "duckdb.so", package = "duckdb")) / 1e6); cat("duckdb", as.character(packageVersion("duckdb")), "query OK, duckdb.so", mb, "MB\n"); if (mb > 300) stop("duckdb.so is ", mb, " MB: it was compiled from source with debug symbols instead of installed as a snapshot binary") } else cat("duckdb not installed; skipped\n")'
-
-# Pre-render every Quarto tutorial (the three course packages and learnr2's
-# own) into the rstudio user's render cache, ~/.cache/R/learnr2. A render
-# takes 8-30 s on Codespaces hardware; learnr2::run_tutorial() reuses a
-# cached one while the installed tutorial files and the learnr2 version are
-# unchanged, and both are baked right here, so every first launch is
-# instant. HOME is pinned because tools::R_user_dir() resolves the cache
-# under $HOME, and the cache is only useful under the runtime user's home.
-# Doubles as a build-time check that every bundled tutorial renders.
-RUN HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials()' \
- && test -f /home/rstudio/.cache/R/learnr2/learnr2/hello-learnr2/index.html \
- && echo "learnr2 pre-render OK"
+ && HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials()' \
+ && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 USER root
-# ─────────────────────────────────────────────────────────────────────────────
 
-# ── Image-wide smoke tests ───────────────────────────────────────────────────
-# R version guard: the base digest encodes the R version; this fails the
-# build if a digest bump ever changes the R minor version unnoticed (R minor
-# bumps break package ABI image-wide, so they must be deliberate migrations).
-RUN R --vanilla -e 'v <- getRversion(); stopifnot(v >= "4.6.0", v < "4.7.0"); cat("R", as.character(v), "OK\n")'
+# Students install from "latest", not the build's snapshot.
+RUN sed -i "s#https://packagemanager.posit.co/cran/__linux__/resolute/${P3M_SNAPSHOT}#https://p3m.dev/cran/__linux__/resolute/latest#" /usr/local/lib/R/etc/Rprofile.site
 
-# R smoke test: foundational packages must load. Catches binary-ABI
-# mismatches at build time instead of at Codespace-launch time.
-# --vanilla skips Rprofile so this isolates the package-load path itself.
-RUN R --vanilla -e 'for (p in c("pak", "httpgd")) if (!requireNamespace(p, quietly = TRUE)) stop("smoke test failed to load: ", p)'
+# Tests of the finished image, run as the user a student is.
+COPY image/smoke.sh image/smoke.R image/smoke.py image/r-packages.txt /tmp/smoke/
+USER rstudio
+RUN bash /tmp/smoke/smoke.sh
+USER root
 
-# Modeling smoke test: tidymodels and the light engines load, and the heavy
-# ones removed in v1.3.9 have not come back as someone's dependency (if a
-# course package starts needing one, restore it on purpose: see the note at
-# the modeling install).
-RUN R --vanilla -e 'for (p in c("tidymodels", "randomForest", "ranger", "glmnet")) if (!requireNamespace(p, quietly = TRUE)) stop("modeling smoke test failed to load: ", p); back <- intersect(c("xgboost", "lightgbm", "catboost", "bonsai", "brms", "rstan"), rownames(installed.packages())); if (length(back)) stop("removed modeling packages are installed again: ", paste(back, collapse = ", ")); cat("modeling OK; heavy engines absent\n")'
-
-# Inference/presentation smoke test: the primer book+tutorial packages must load.
-RUN R --vanilla -e 'for (p in c("gt", "marginaleffects", "patchwork", "easystats")) if (!requireNamespace(p, quietly = TRUE)) stop("inference/presentation smoke test failed to load: ", p)'
-
-# CLI smoke test: every shell tool must be on PATH and runnable.
-RUN claude --version && codex --version && agy --version && grok --version && aider --version
-
-# ── End-to-end authoring smoke tests ─────────────────────────────────────────
-# These run last, once R + Python + Quarto are all in place, so they exercise
-# the actual student authoring path (not just that packages load). We render an
-# R doc and a Python doc SEPARATELY — that's how students work (one language per
-# doc), and it covers BOTH Quarto engines without needing reticulate: an R doc
-# uses the knitr engine, a Python-only doc uses the jupyter engine (the venv's
-# ipykernel). NOTE: these are build-time and headless, so they cannot catch VS
-# Code / extension runtime issues (e.g. the Python extension activating the venv
-# in the R terminal) — that class needs a manual "launch a Codespace and run a
-# tutorial" check.
-#
-# (a) An R-only Quarto doc must render to HTML (knitr engine).
-RUN set -eux; \
-    d="$(mktemp -d)"; cd "$d"; \
-    printf '%s\n' '---' 'title: r' 'format: html' '---' '' \
-      '```{r}' 'summary(cars$speed)' '```' > r.qmd; \
-    quarto render r.qmd --to html; test -s r.html; echo "QUARTO-R OK"; \
-    cd /; rm -rf "$d"
-
-# (b) A Python-only Quarto doc must render to HTML (jupyter engine → venv kernel).
-RUN set -eux; \
-    d="$(mktemp -d)"; cd "$d"; \
-    printf '%s\n' '---' 'title: py' 'format: html' 'jupyter: python3' '---' '' \
-      '```{python}' 'import pandas as pd' 'pd.DataFrame({"a": [1, 2]}).describe()' '```' > p.qmd; \
-    quarto render p.qmd --to html; test -s p.html; echo "QUARTO-PY OK"; \
-    cd /; rm -rf "$d"
-
-# (c) Every course package's tutorials must be discoverable through learnr2,
-# the way the R Tutorials extension lists them (catches a broken tutorial
-# package).
-RUN R --vanilla -e 'for (p in c("techne.tutorials", "openintro.modern")) { ts <- learnr2::available_tutorials(package = p); if (nrow(ts) == 0) stop("no tutorials found in ", p); cat("TUTORIALS OK:", p, nrow(ts), "\n") }'
-
-# (d) The R Tutorials extension's own listing call must work: it runs exactly
-# this (src/extension.ts) to fill the Tutorials panel. A learnr2 that loads
-# but cannot list techne.tutorials means an empty panel for every student.
-RUN R --vanilla -e 'ts <- learnr2::available_tutorials(package = "techne.tutorials"); stopifnot(is.data.frame(ts), nrow(ts) > 0); cat("LEARNR2 LISTING OK:", nrow(ts), "techne.tutorials tutorials\n")'
-# ─────────────────────────────────────────────────────────────────────────────
-
-# ── Runtime R repository: back to rocker's default ───────────────────────────
-# Undo the build-time snapshot setting (see "ONE R PACKAGE REPOSITORY"), so
-# install.packages() and pak in a student's Codespace resolve against P3M
-# "latest", exactly as before v1.3.8. Must stay AFTER every install above.
-RUN sed -i "s#https://packagemanager.posit.co/cran/__linux__/resolute/${P3M_SNAPSHOT}#https://p3m.dev/cran/__linux__/resolute/latest#" /usr/local/lib/R/etc/Rprofile.site \
- && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(unname(r), "https://p3m.dev/cran/__linux__/resolute/latest"), identical(names(r), "CRAN"))'
-# ─────────────────────────────────────────────────────────────────────────────
-
-# ── Image-size guard ─────────────────────────────────────────────────────────
-# Install debris must not ship (see "IMAGE SIZE" above the first pak call).
-# This sees only the final filesystem, so it cannot prove every layer was
-# clean, but it does catch the usual regression: a new install RUN added
-# without the trailing rm. Judged by size (10 MB each, 50 MB for /tmp), not
-# existence, because a smoke test may legitimately leave an empty directory
-# or a small config file behind. Prints the sizes either way.
+# Image-size guard: fail the build if a step left its caches behind.
 RUN set -eu; \
+    rm -rf /tmp/smoke /tmp/bake-extensions.sh; \
     for d in /root/.cache/R/pkgcache /home/rstudio/.cache/R/pkgcache /root/.npm /root/.cache/pip /root/.cache/uv /root/.grok /tmp; do \
         [ -e "$d" ] || continue; \
         mb="$(du -sm "$d" | cut -f1)"; limit=10; [ "$d" = /tmp ] && limit=50; \
         echo "image-size guard: $d is ${mb} MB (limit ${limit})"; \
         if [ "$mb" -gt "$limit" ]; then echo "image-size guard: $d holds install debris; delete it in the RUN that created it" >&2; ls -A "$d" >&2; exit 1; fi; \
-    done; \
-    echo "IMAGE-SIZE GUARD OK"
-# ─────────────────────────────────────────────────────────────────────────────
-
-# Locale (en_US.UTF-8) and timezone (Etc/UTC) are inherited from the rocker base.
+    done

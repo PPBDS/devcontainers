@@ -1,0 +1,82 @@
+# R packages baked into the image, one per line. The Dockerfile installs
+# them in one step from its dated snapshot. The course packages are not
+# listed here: the Dockerfile installs those last, from GitHub.
+
+# Tidyverse and data access
+tidyverse
+rmarkdown
+BiocManager
+vroom
+gert
+arrow
+dbplyr
+DBI
+dtplyr
+duckdb
+nycflights13
+Lahman
+RMariaDB
+RPostgres
+RSQLite
+fst
+
+# Modeling
+tidymodels
+randomForest
+ranger
+glmnet
+remotes
+# Removed to keep the image small; a second-semester course will need them
+# back: bonsai, xgboost, lightgbm, brms (with BH, RcppEigen, RcppParallel),
+# and catboost (not on CRAN: a release binary via remotes::install_url).
+# `git show v1.3.8:Dockerfile` has the install and test lines. smoke.R fails
+# the build if one returns as a dependency.
+
+# Inference and presentation
+gt
+marginaleffects
+patchwork
+easystats
+
+# Package development
+devtools
+pkgdown
+roxygen2
+testthat
+usethis
+
+# Interactive output
+plotly
+leaflet
+DT
+crosstalk
+shiny
+shinylive
+
+# Maps and census data
+sf
+tidycensus
+mapgl
+crsuggest
+idbr
+
+# Images and animation
+magick
+rsvg
+webp
+png
+jpeg
+ggimage
+ggpattern
+ggfx
+gganimate
+gifski
+av
+transformr
+camcorder
+
+# Imports of vscode-R's bundled `sess` package
+processx
+later
+jsonlite
+rstudioapi

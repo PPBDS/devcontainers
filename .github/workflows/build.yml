@@ -39,12 +39,9 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha
 
-      # Two steps, on purpose: build and push ONLY a candidate tag named for
-      # the commit (sha-<7 hex>), run the checks below against it, and give it
-      # the tags consumers pull (:latest, :X.Y.Z, :X.Y) in the last step, only
-      # if every check passed. Pushing all tags here would leave :latest or a
-      # release tag pointing at an image that then failed its label or size
-      # check (Copilot, PR #60).
+      # Push only a candidate tag named for the commit. The checks below run
+      # against it, and the last step gives it the tags people pull, so an
+      # image that fails a check never becomes :latest or a release.
       - name: Candidate tag
         id: candidate
         run: echo "tag=${REGISTRY}/${IMAGE}:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
@@ -59,11 +56,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # The rocker base's devcontainer.metadata label asks Codespaces to
-      # install extensions at attach (R Debugger; an unpinned vscode-R). The
-      # Dockerfile overrides that label; this proves the PUSHED image carries
-      # the override — a Dockerfile RUN cannot inspect its own labels. Reads
-      # the registry config via imagetools (no pull).
+      # The Dockerfile replaces the base image's devcontainer.metadata label,
+      # which would install extensions at attach. Check the pushed image.
       - name: Verify devcontainer.metadata label (no inherited extensions)
         run: |
           set -euo pipefail
@@ -82,13 +76,9 @@ jobs:
           print("DEVCONTAINER METADATA LABEL OK")
           PY
 
-      # Size report and budget. v1.3.7 shipped 8.2 GB compressed (17.9 GB
-      # unpacked) and nobody noticed until 32 GB Codespaces machines ran out
-      # of disk pulling it; 6.5 GB of that was install debris. This reads the
-      # pushed manifest (no pull), writes the ten largest layers with the
-      # instruction that made each to the job summary, and FAILS the build
-      # when the compressed total passes the budget. Raising IMAGE_BUDGET_MB
-      # is a deliberate edit: say in the commit what the extra space buys.
+      # Write the ten largest layers to the job summary and fail if the
+      # compressed image is over budget. Raising the budget is a deliberate
+      # edit: say in the commit what the extra space buys.
       - name: Image size report and budget
         env:
           IMAGE_BUDGET_MB: "3500"
@@ -127,9 +117,7 @@ jobs:
           print("IMAGE SIZE WITHIN BUDGET")
           PY
 
-      # Every check passed: point the consumer-facing tags at the candidate.
       # imagetools copies the manifest inside the registry; nothing rebuilds.
-      # On a branch validation build the only tag is the candidate itself.
       - name: Promote the candidate to the release tags
         env:
           CANDIDATE: ${{ steps.candidate.outputs.tag }}
@@ -143,15 +131,9 @@ jobs:
             echo "promoted: $t"
           done <<< "$TAGS"
 
-  # Standing policy (David, 2026-08-08): keep only the caches used by the
-  # last two builds; delete everything older. mode=max caching of a multi-GB
-  # image blows through the repo's 10 GB Actions-cache budget in two or three
-  # builds, after which GitHub's LRU eviction thrashes layer caches
-  # unpredictably. BuildKit blobs are content-addressed and shared across
-  # builds — their last_accessed_at refreshes on reuse — so "not accessed
-  # since the second-most-recent completed build began" is the honest
-  # definition of "prior to the last two". Runs even if the build fails
-  # (if: always()), since cache bloat is independent of build success.
+  # Keep only the build caches the last two builds used. Caching every layer
+  # of this image overflows the repository's 10 GB cache budget in a few
+  # builds, and GitHub then evicts layers unpredictably.
   prune-caches:
     needs: build
     if: always()
@@ -164,10 +146,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Two most recent completed runs of this workflow; the current run
-          # is not yet "completed", so these are the two builds BEFORE it —
-          # together with the current run's fresh caches, that keeps two
-          # builds' worth of reusable layers.
+          # The current run is not yet "completed", so this is the start of
+          # the second build before it.
           cutoff=$(gh run list -R "$GITHUB_REPOSITORY" -w build-and-push \
                      --status completed --limit 2 --json createdAt \
                      --jq '.[-1].createdAt' || true)
