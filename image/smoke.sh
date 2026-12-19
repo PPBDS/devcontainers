@@ -29,13 +29,17 @@ echo "OK   rstudio can pip install"
 printf '%s\n' '---' 'title: r' 'format: html' '---' '' '```{r}' 'summary(cars$speed)' '```' > r.qmd
 printf '%s\n' '---' 'title: py' 'format: html' '---' '' '```{python}' 'import pandas as pd' \
     'open("chunk-ran", "w").write(str(int(pd.Series([1, 2, 3]).sum())))' '```' > py.qmd
-quarto render r.qmd --to html > /dev/null 2>&1 && test -s r.html
-quarto render py.qmd --to html > /dev/null 2>&1 && test -s py.html && grep -qx 6 chunk-ran
+quarto render r.qmd --to html > /dev/null 2>&1
+test -s r.html
+quarto render py.qmd --to html > /dev/null 2>&1
+test -s py.html
+grep -qx 6 chunk-ran
 echo "OK   quarto renders R and Python documents"
 
 # xdg-open: silent with no VS Code server; hands the URL to the BROWSER
 # helper when there is one; rewrites localhost URLs in a Codespace.
-printf '#!/bin/sh\necho "got: $1"\n' > helper.sh && chmod +x helper.sh
+printf '#!/bin/sh\necho "got: $1"\n' > helper.sh
+chmod +x helper.sh
 test -z "$(BROWSER=/usr/bin/true xdg-open http://127.0.0.1:5500/a.html 2>&1)"
 test "$(BROWSER=$work/helper.sh xdg-open http://127.0.0.1:5500/a.html)" = "got: http://127.0.0.1:5500/a.html"
 test "$(BROWSER=$work/helper.sh CODESPACE_NAME=my-space GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN=app.github.dev \
@@ -44,7 +48,8 @@ echo "OK   xdg-open"
 
 # The first-run notice exists and is empty; `quarto` is the shell function.
 notice=/usr/local/etc/vscode-dev-containers/first-run-notice.txt
-test -f "$notice" && test ! -s "$notice"
+test -f "$notice"
+test ! -s "$notice"
 bash -ic 'type quarto' 2> /dev/null | grep -q "is a function"
 echo "OK   first-run notice and quarto create shim"
 
