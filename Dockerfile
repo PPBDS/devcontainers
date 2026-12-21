@@ -73,7 +73,7 @@ RUN set -eu; \
     gh --version | grep -F "gh version ${GH_VERSION}"
 
 # Node, for the npm-installed tools below.
-ARG NODE_MAJOR=24
+ARG NODE_MAJOR=26
 RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
