@@ -6,6 +6,8 @@ set -euo pipefail
 here="$(dirname "$0")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+# Everything the checks write to a temporary directory goes with it.
+export TMPDIR="$work"
 cd "$work"
 
 # Command-line tools are on PATH and run.
