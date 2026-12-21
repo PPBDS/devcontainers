@@ -109,6 +109,7 @@ stopifnot(requireNamespace("V8", quietly = TRUE))
 msg <- system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote('pak::pkg_install("V8", upgrade = FALSE)')),
                stdout = TRUE, stderr = TRUE)
 if (any(grepl("libnode|system package", msg))) stop("pak asks for a system package: ", paste(msg, collapse = " | "))
+unlink("~/.cache/R/pkgcache", recursive = TRUE)
 ok("pak installs V8 without asking for system packages")
 
 # Every installed package has its run-time dependencies. (LinkingTo is
