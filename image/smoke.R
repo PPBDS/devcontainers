@@ -104,8 +104,7 @@ stopifnot(requireNamespace(probe, quietly = TRUE))
 remove.packages(probe)
 ok("rstudio can install packages")
 
-# pak reports no missing system package for V8, which bundles its own
-# engine (PKG_SYSREQS=false).
+# pak reports no missing system package for V8 (the libnode-dev stand-in).
 stopifnot(requireNamespace("V8", quietly = TRUE))
 msg <- system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote('pak::pkg_install("V8", upgrade = FALSE)')),
                stdout = TRUE, stderr = TRUE)

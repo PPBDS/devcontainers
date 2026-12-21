@@ -78,6 +78,24 @@ RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "https://deb.nodeso
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
+# pak believes the V8 R package needs Debian's libnode-dev. It does not (the
+# binary bundles its own), and the real libnode-dev conflicts with the Node
+# just installed. This empty package claims to provide it, so pak stops
+# warning students that a system package is missing. smoke.R checks that.
+RUN mkdir -p /tmp/libnode-dev-virtual/DEBIAN \
+    && printf '%s\n' \
+        'Package: libnode-dev-virtual' \
+        'Version: 1.0' \
+        'Architecture: all' \
+        'Maintainer: PPBDS <noreply@ppbds.invalid>' \
+        'Provides: libnode-dev, libv8-dev' \
+        'Description: Empty package that provides libnode-dev and libv8-dev' \
+        > /tmp/libnode-dev-virtual/DEBIAN/control \
+    && dpkg-deb --build /tmp/libnode-dev-virtual /tmp/libnode-dev-virtual.deb \
+    && dpkg -i /tmp/libnode-dev-virtual.deb \
+    && rm -rf /tmp/libnode-dev-virtual /tmp/libnode-dev-virtual.deb \
+    && dpkg-query -W -f='${Provides}\n' libnode-dev-virtual | grep -q libnode-dev
+
 # uv, and a uv-managed Python 3.12 for aider and the data-science environment
 # below. Ubuntu's own Python is 3.14, which the pinned Python packages were
 # not built for.
