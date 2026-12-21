@@ -39,6 +39,11 @@ for (p in course) {
   ok(p, "with", n, "tutorials")
 }
 
+# No other tutorial package is installed. (learnr2 ships one tutorial itself.)
+extra <- setdiff(unique(learnr2::available_tutorials()$package), c(course, "learnr2"))
+if (length(extra)) stop("unexpected tutorial packages: ", paste(extra, collapse = ", "))
+ok("tutorial packages:", paste(course, collapse = ", "))
+
 # learnr2 is the CRAN build, and classic learnr stays out: the Tutorials
 # panel would list its tutorials too.
 d <- utils::packageDescription("learnr2")
@@ -59,12 +64,6 @@ DBI::dbDisconnect(con, shutdown = TRUE)
 mb <- round(file.size(system.file("libs", "duckdb.so", package = "duckdb")) / 1e6)
 if (mb > 300) stop("duckdb.so is ", mb, " MB: compiled from source, not a snapshot binary")
 ok("duckdb query; duckdb.so", mb, "MB")
-
-# easystats attaches its components and prints no update nag (Rprofile.site).
-msg <- capture.output(library(easystats), type = "message")
-stopifnot(all(paste0("package:", c("effectsize", "parameters", "performance", "see")) %in% search()))
-if (any(grepl("Restart the R-Session", msg))) stop("easystats printed its update nag")
-ok("easystats attaches quietly")
 
 # System libraries really link: geometry, images, and both animation renderers.
 suppressPackageStartupMessages({library(sf); library(magick); library(ggplot2); library(gganimate)})
@@ -104,6 +103,14 @@ install.packages(probe, repos = "https://cloud.r-project.org", quiet = TRUE)
 stopifnot(requireNamespace(probe, quietly = TRUE))
 remove.packages(probe)
 ok("rstudio can install packages")
+
+# pak reports no missing system package for V8, which bundles its own
+# engine (PKG_SYSREQS=false).
+stopifnot(requireNamespace("V8", quietly = TRUE))
+msg <- system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote('pak::pkg_install("V8", upgrade = FALSE)')),
+               stdout = TRUE, stderr = TRUE)
+if (any(grepl("libnode|system package", msg))) stop("pak asks for a system package: ", paste(msg, collapse = " | "))
+ok("pak installs V8 without asking for system packages")
 
 # Every installed package has its run-time dependencies. (LinkingTo is
 # needed only to compile, and these are binaries.)

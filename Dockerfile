@@ -78,24 +78,6 @@ RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "https://deb.nodeso
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# pak believes the V8 R package needs Debian's libnode-dev. It does not (the
-# binary bundles its own), and the real libnode-dev conflicts with the Node
-# just installed. This empty package claims to provide it, so pak stops
-# warning students that a system package is missing.
-RUN mkdir -p /tmp/libnode-dev-virtual/DEBIAN \
-    && printf '%s\n' \
-        'Package: libnode-dev-virtual' \
-        'Version: 1.0' \
-        'Architecture: all' \
-        'Maintainer: PPBDS <noreply@ppbds.invalid>' \
-        'Provides: libnode-dev, libv8-dev' \
-        'Description: Empty package that provides libnode-dev and libv8-dev' \
-        > /tmp/libnode-dev-virtual/DEBIAN/control \
-    && dpkg-deb --build /tmp/libnode-dev-virtual /tmp/libnode-dev-virtual.deb \
-    && dpkg -i /tmp/libnode-dev-virtual.deb \
-    && rm -rf /tmp/libnode-dev-virtual /tmp/libnode-dev-virtual.deb \
-    && dpkg-query -W -f='${Provides}\n' libnode-dev-virtual | grep -q libnode-dev
-
 # uv, and a uv-managed Python 3.12 for aider and the data-science environment
 # below. Ubuntu's own Python is 3.14, which the pinned Python packages were
 # not built for.
@@ -160,38 +142,8 @@ RUN ln -sf /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
 # Small fixes for a container with no desktop:
 #  - xdg-open forwards URLs to the VS Code client (Live Server needs it).
 #  - An empty first-run notice replaces GitHub's "Welcome to Codespaces" text.
-#  - `quarto create` gets --no-open, or it opens a second browser tab.
-#  - library(easystats) checks CRAN and nags to update on every attach. Its
-#    quiet option also stops it attaching its component packages, so a hook
-#    attaches them.
 COPY --chmod=755 image/xdg-open /usr/local/bin/xdg-open
 RUN : > /usr/local/etc/vscode-dev-containers/first-run-notice.txt
-RUN cat >> /etc/bash.bashrc <<'BASHRC'
-
-quarto() {
-    if [ "${1-}" = "create" ]; then
-        for a in "$@"; do
-            case "$a" in --open|--open=*|--no-open) command quarto "$@"; return ;; esac
-        done
-        command quarto "$@" --no-open
-    else
-        command quarto "$@"
-    fi
-}
-BASHRC
-RUN cat >> /usr/local/lib/R/etc/Rprofile.site <<'RPROFILE'
-
-options(easystats.quiet = TRUE)
-setHook(packageEvent("easystats", "attach"), function(pkgname, libpath) {
-  for (p in c("insight", "datawizard", "bayestestR", "correlation",
-              "effectsize", "modelbased", "parameters", "performance",
-              "report", "see")) {
-    suppressPackageStartupMessages(
-      library(p, character.only = TRUE, warn.conflicts = FALSE)
-    )
-  }
-})
-RPROFILE
 
 # One R repository for the whole build: a dated snapshot of Posit Package
 # Manager, which serves ready-built binaries. The entry must stay named

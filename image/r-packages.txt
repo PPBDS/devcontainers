@@ -36,7 +36,6 @@ remotes
 gt
 marginaleffects
 patchwork
-easystats
 
 # Package development
 devtools
