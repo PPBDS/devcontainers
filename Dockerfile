@@ -64,7 +64,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # GitHub CLI, from its release .deb: the apt repository serves only the
 # newest version, so it cannot be pinned there.
-ARG GH_VERSION=2.103.2
+ARG GH_VERSION=2.108.0
 RUN set -eu; \
     curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/gh.deb \
         "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_$(dpkg --print-architecture).deb"; \
@@ -99,7 +99,7 @@ RUN mkdir -p /tmp/libnode-dev-virtual/DEBIAN \
 # uv, and a uv-managed Python 3.12 for aider and the data-science environment
 # below. Ubuntu's own Python is 3.14, which the pinned Python packages were
 # not built for.
-COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 ARG PYTHON_VERSION=3.12
 RUN UV_PYTHON_INSTALL_DIR=/opt/uv/python uv python install --no-cache "${PYTHON_VERSION}" \
     && rm -rf /root/.cache/uv
@@ -107,9 +107,9 @@ RUN UV_PYTHON_INSTALL_DIR=/opt/uv/python uv python install --no-cache "${PYTHON_
 # AI coding tools: claude, codex and grok from npm, aider in its own Python
 # environment. None ships with credentials; students sign in on first use.
 # /root/.grok is a second copy of the grok binary that its installer leaves.
-ARG CLAUDE_CODE_VERSION=2.1.310
-ARG CODEX_VERSION=0.164.0
-ARG GROK_VERSION=1.0.70
+ARG CLAUDE_CODE_VERSION=2.1.354
+ARG CODEX_VERSION=0.179.0
+ARG GROK_VERSION=1.0.116
 ARG AIDER_VERSION=0.86.2
 RUN npm install -g \
         "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
@@ -124,7 +124,7 @@ RUN install -d -o rstudio -g rstudio /home/rstudio/.codex \
     && printf '%s\n' 'check_for_update_on_startup = false' > /home/rstudio/.codex/config.toml \
     && chown rstudio:rstudio /home/rstudio/.codex/config.toml
 
-ARG QUARTO_VERSION=1.10.19
+ARG QUARTO_VERSION=1.11.10
 RUN set -eu; \
     curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/quarto.deb \
         "https://github.com/quarto-dev/quarto-cli/releases/download/v${QUARTO_VERSION}/quarto-${QUARTO_VERSION}-linux-$(dpkg --print-architecture).deb"; \
@@ -137,10 +137,10 @@ RUN set -eu; \
 # agy has no package registry and its installer always fetches the newest
 # build, so the file is pinned by version, build id and checksum. All three
 # values come from the installer's manifest; scripts/check-pins.sh reads it.
-ARG ARF_VERSION=0.6.0
-ARG AGY_VERSION=1.6.0
-ARG AGY_BUILD=6289397793030144
-ARG AGY_SHA512=213ec4765c6d34a570a65755ab67ffb3f64888be7481e2359873aaaa828a99bda23e8b982375a560d05026b52fa12a4750e791b129b78659a35a4fc0669ca843
+ARG ARF_VERSION=0.7.4
+ARG AGY_VERSION=1.6.1
+ARG AGY_BUILD=5833254750781440
+ARG AGY_SHA512=30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0
 USER rstudio
 RUN set -eu; \
     curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
@@ -216,9 +216,9 @@ RUN npm install -g @observablehq/framework@1.13.4 && observable --version \
 # Codespace starts. Updating one means bumping its ARG here; vscode-R must
 # also match the launcher's pin. See image/bake-extensions.sh.
 ARG RT_EXT_VERSION=1.3.0
-ARG VSCODE_R_VERSION=3.2.2
+ARG VSCODE_R_VERSION=3.6.0
 ARG R_SYNTAX_EXT_VERSION=0.1.5
-ARG QUARTO_EXT_VERSION=1.139.0
+ARG QUARTO_EXT_VERSION=1.141.0
 ARG LIVESERVER_EXT_VERSION=5.7.10
 ARG PDF_EXT_VERSION=1.2.2
 ARG RAINBOW_CSV_EXT_VERSION=3.24.1
@@ -244,7 +244,7 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # reuses this layer until its text changes, so change COURSE_PKG_REFRESH to
 # pick up new commits. Then pre-render every tutorial, so a student's first
 # launch of one is instant.
-ARG COURSE_PKG_REFRESH=2026-12-19
+ARG COURSE_PKG_REFRESH=2026-12-21
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
  && R -q -e 'pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), upgrade = TRUE, dependencies = TRUE)' \
  && HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials()' \
