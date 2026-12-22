@@ -47,6 +47,8 @@ It builds one Docker image, `ghcr.io/ppbds/devcontainer`, the environment studen
 
 A launcher-only change (settings, scripts or docs in `codespace-starter`) needs no image release.
 
+The launcher's tests live here, in `launcher-tests/`, so the launcher holds only what a student's Codespace needs. Its one workflow calls `.github/workflows/launcher-tests.yml`. Changes under `launcher-tests/` do not rebuild the image.
+
 1. Branch off `main`. Run `scripts/check-pins.sh` and decide which pins to bump.
 2. Make the change. Update `image/smoke.*` and this file if what the image contains changed.
 3. Validate on the branch: `gh workflow run build.yml --ref <branch>`, and watch it go green.

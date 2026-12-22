@@ -1,0 +1,144 @@
+# Tests for PPBDS/codespace-starter, called from that repo's one workflow.
+# The scripts are in launcher-tests/. In a called workflow the first
+# checkout is the caller's repo, the launcher; this repo is checked out
+# beside it in _tests.
+name: launcher-tests
+
+on:
+  workflow_call:
+    inputs:
+      tests_ref:
+        description: Branch of this repo to take the test scripts from
+        type: string
+        default: main
+
+env:
+  TESTS: _tests/launcher-tests
+
+jobs:
+  pin:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.get.outputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: get
+        run: |
+          img="$(grep -o 'ghcr\.io/ppbds/devcontainer:[0-9a-z][0-9a-z.-]*' .devcontainer/devcontainer.json | head -1)"
+          if [ -z "$img" ]; then
+            echo "::error file=.devcontainer/devcontainer.json::could not read the image pin"
+            exit 1
+          fi
+          echo "image=$img" >> "$GITHUB_OUTPUT"
+          echo "testing against $img"
+
+  # shellcheck is on the runner and not in the student image.
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: { repository: PPBDS/devcontainers, ref: '${{ inputs.tests_ref }}', path: _tests }
+      - run: shellcheck .devcontainer/*.sh "$TESTS"/*.sh "$TESTS"/*/run.sh
+
+  # The About text names the pinned release and its date.
+  about:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: { repository: PPBDS/devcontainers, ref: '${{ inputs.tests_ref }}', path: _tests }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: LAUNCHER="$PWD/.devcontainer" bash "$TESTS/about-check.sh"
+
+  # The container jobs run as root: another user cannot write /github/home.
+  launcher:
+    needs: pin
+    runs-on: ubuntu-latest
+    name: Launcher scripts in the student image
+    container:
+      image: ${{ needs.pin.outputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: { repository: PPBDS/devcontainers, ref: '${{ inputs.tests_ref }}', path: _tests }
+      - name: setup.sh, welcome.sh and the settings
+        run: |
+          # The checkout belongs to another user; git refuses it otherwise.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          LAUNCHER="$PWD/.devcontainer" bash "$TESTS/launcher-tests.sh"
+      - name: connect-repo
+        run: LAUNCHER="$PWD/.devcontainer" bash "$TESTS/connect-repo-tests.sh"
+
+  editor:
+    needs: pin
+    runs-on: ubuntu-latest
+    name: Editor end to end in the student image
+    timeout-minutes: 30
+    container:
+      image: ${{ needs.pin.outputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: { repository: PPBDS/devcontainers, ref: '${{ inputs.tests_ref }}', path: _tests }
+      - name: Drive the editor
+        env:
+          EDITOR_E2E_OUT: ${{ runner.temp }}/editor-e2e
+        run: LAUNCHER="$PWD/.devcontainer" bash "$TESTS/editor-e2e/run.sh"
+      # Screenshots of each step, the editor's logs, and what it showed.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editor-e2e-${{ github.run_id }}
+          path: ${{ runner.temp }}/editor-e2e
+          if-no-files-found: ignore
+
+  tutorial:
+    needs: pin
+    runs-on: ubuntu-latest
+    name: Orientation end to end in the student image
+    timeout-minutes: 45
+    container:
+      image: ${{ needs.pin.outputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: PPBDS/devcontainers, ref: '${{ inputs.tests_ref }}', path: _tests }
+      - name: Run the tutorial end to end
+        env:
+          TUTORIAL_E2E_OUT: ${{ runner.temp }}/tutorial-e2e
+        run: bash "$TESTS/tutorial-e2e/run.sh"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tutorial-e2e-${{ github.run_id }}
+          path: ${{ runner.temp }}/tutorial-e2e
+          if-no-files-found: ignore
+
+  # A real Codespace, after a push or by hand: it is billed, and a branch
+  # without a prebuild can take 25 minutes to start. After a push it waits
+  # for the prebuilds first. Needs the caller's secret CODESPACES_TOKEN (a
+  # personal access token with the codespace and repo scopes); the
+  # workflow's own token cannot create Codespaces.
+  codespace:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    name: A real Codespace
+    timeout-minutes: 120
+    concurrency:
+      group: codespace-check-${{ github.ref_name }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: PPBDS/devcontainers, ref: '${{ inputs.tests_ref }}', path: _tests }
+      - name: Create, inspect and delete a Codespace
+        env:
+          GH_TOKEN: ${{ secrets.CODESPACES_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
+          CODESPACE_CHECK_WAIT_PREBUILD: ${{ github.event_name == 'push' && '1' || '' }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The calling repository needs a secret CODESPACES_TOKEN (personal access token with the codespace and repo scopes)."
+            exit 1
+          fi
+          bash "$TESTS/codespace-check.sh" "$BRANCH"
