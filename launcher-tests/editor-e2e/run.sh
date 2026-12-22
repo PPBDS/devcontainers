@@ -19,7 +19,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-launcher="$(cd "${LAUNCHER:?set LAUNCHER to the launcher's .devcontainer folder}" && pwd)"
+launcher="$(cd "${LAUNCHER:?set LAUNCHER to the .devcontainer folder of the launcher}" && pwd)"
 out="${EDITOR_E2E_OUT:-/tmp/editor-e2e}"
 playwright_version="${PLAYWRIGHT_VERSION:-1.64.1}"
 port=8765

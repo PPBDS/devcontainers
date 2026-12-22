@@ -9,7 +9,7 @@
 # (.github/workflows/launcher-tests.yml), as root in the student image.
 set -euo pipefail
 
-here="$(cd "${LAUNCHER:?set LAUNCHER to the launcher's .devcontainer folder}" && pwd)"
+here="$(cd "${LAUNCHER:?set LAUNCHER to the .devcontainer folder of the launcher}" && pwd)"
 fails=0
 fail() { echo "FAIL: $*" >&2; fails=$((fails + 1)); }
 ok()   { echo "  ok: $*"; }

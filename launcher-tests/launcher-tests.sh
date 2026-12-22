@@ -8,7 +8,7 @@
 # connect-repo's own steps are tested in connect-repo-tests.sh.
 set -euo pipefail
 
-here="$(cd "${LAUNCHER:?set LAUNCHER to the launcher's .devcontainer folder}" && pwd)"
+here="$(cd "${LAUNCHER:?set LAUNCHER to the .devcontainer folder of the launcher}" && pwd)"
 fails=0
 fail() { echo "FAIL: $*" >&2; fails=$((fails + 1)); }
 ok()   { echo "  ok: $*"; }

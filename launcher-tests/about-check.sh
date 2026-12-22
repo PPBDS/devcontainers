@@ -7,7 +7,7 @@
 #   gh repo edit PPBDS/codespace-starter --description "..."
 set -euo pipefail
 
-here="$(cd "${LAUNCHER:?set LAUNCHER to the launcher's .devcontainer folder}" && pwd)"
+here="$(cd "${LAUNCHER:?set LAUNCHER to the .devcontainer folder of the launcher}" && pwd)"
 tag="$(grep -o 'ghcr\.io/ppbds/devcontainer:[0-9a-z][0-9a-z.-]*' "$here/devcontainer.json" | head -1 | cut -d: -f2)"
 if ! [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "pin '$tag' is not a release; About check skipped"
