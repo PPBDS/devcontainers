@@ -218,7 +218,7 @@ RUN npm install -g @observablehq/framework@1.13.4 && observable --version \
 # Codespace starts. Updating one means bumping its ARG here; vscode-R must
 # also match the launcher's pin. See image/bake-extensions.sh.
 ARG RT_EXT_VERSION=1.3.0
-ARG VSCODE_R_VERSION=3.2.2
+ARG VSCODE_R_VERSION=3.6.0
 ARG R_SYNTAX_EXT_VERSION=0.1.5
 ARG QUARTO_EXT_VERSION=1.141.0
 ARG LIVESERVER_EXT_VERSION=5.7.10
@@ -248,7 +248,7 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # launch of one is instant.
 ARG COURSE_PKG_REFRESH=2026-12-21
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
- && R -q -e 'pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), upgrade = TRUE, dependencies = TRUE)' \
+ && R -q -e 'pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), dependencies = TRUE)' \
  && HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials()' \
  && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 USER root
