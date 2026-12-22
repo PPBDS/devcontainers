@@ -174,7 +174,7 @@ RUN : > /usr/local/etc/vscode-dev-containers/first-run-notice.txt
 # Manager, which serves ready-built binaries. The entry must stay named
 # CRAN, or pak adds a live CRAN mirror and compiles newer versions from
 # source. The end of this file points R back at "latest" for students.
-ARG P3M_SNAPSHOT=2026-12-17
+ARG P3M_SNAPSHOT=2026-12-22
 RUN sed -i "s#https://p3m.dev/cran/__linux__/resolute/latest#https://packagemanager.posit.co/cran/__linux__/resolute/${P3M_SNAPSHOT}#" /usr/local/lib/R/etc/Rprofile.site \
  && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(names(r), "CRAN"), grepl("/resolute/[0-9]{4}-[0-9]{2}-[0-9]{2}$", r[["CRAN"]]))'
 
@@ -219,6 +219,13 @@ RUN npm install -g @observablehq/framework@1.13.4 && observable --version \
 # also match the launcher's pin. See image/bake-extensions.sh.
 ARG RT_EXT_VERSION=1.3.0
 ARG VSCODE_R_VERSION=3.6.0
+# vscode-R is not the 3.6.0 release but its project's own build of a later
+# commit, which focuses a terminal opened from the "R Terminal" profile
+# (REditorSupport/vscode-R#1839). The build still calls itself 3.6.0 and
+# needs jdv >= 0.1.2. When a release contains that fix, set
+# VSCODE_R_VERSION to it and empty these two.
+ARG VSCODE_R_VSIX_URL=https://github.com/PPBDS/devcontainers/releases/download/mirror-vscode-r-44998f7/r-3.6.0-44998f7.vsix
+ARG VSCODE_R_VSIX_SHA256=4fd1485bbec8c49c18845594faa931729375fcc01a748a2fa21826d42eaa847e
 ARG R_SYNTAX_EXT_VERSION=0.1.5
 ARG QUARTO_EXT_VERSION=1.141.0
 ARG LIVESERVER_EXT_VERSION=5.7.10
