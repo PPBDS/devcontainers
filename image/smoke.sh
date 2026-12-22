@@ -16,6 +16,10 @@ for tool in gh quarto claude codex agy grok aider observable; do
 done
 test -x "$(command -v arf)"
 echo "OK   command-line tools"
+# agy sits where the Antigravity extension looks for it.
+test -x "$HOME/.gemini/bin/agy"
+test "$(readlink -f "$(command -v agy)")" = "$HOME/.gemini/bin/agy"
+echo "OK   agy at ~/.gemini/bin"
 
 Rscript "$here/smoke.R"
 python "$here/smoke.py"

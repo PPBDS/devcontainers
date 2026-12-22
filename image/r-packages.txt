@@ -79,3 +79,6 @@ processx
 later
 jsonlite
 rstudioapi
+
+# vscode-R's data viewer; without it every R terminal offers to install it
+jdv

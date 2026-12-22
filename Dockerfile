@@ -137,6 +137,8 @@ RUN set -eu; \
 # agy has no package registry and its installer always fetches the newest
 # build, so the file is pinned by version, build id and checksum. All three
 # values come from the installer's manifest; scripts/check-pins.sh reads it.
+# agy goes where the Antigravity VS Code extension looks for it, so a student
+# who installs that extension does not download a second copy.
 ARG ARF_VERSION=0.7.4
 ARG AGY_VERSION=1.6.1
 ARG AGY_BUILD=5833254750781440
@@ -145,17 +147,17 @@ USER rstudio
 RUN set -eu; \
     curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
         "https://github.com/eitsupi/arf/releases/download/v${ARF_VERSION}/arf-console-installer.sh" | sh; \
-    mkdir -p "$HOME/.local/bin"; \
+    mkdir -p "$HOME/.gemini/bin"; \
     curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/agy.tar.gz \
         "https://storage.googleapis.com/antigravity-public/antigravity-cli/${AGY_VERSION}-${AGY_BUILD}/linux-x64/cli_linux_x64.tar.gz"; \
     echo "${AGY_SHA512}  /tmp/agy.tar.gz" | sha512sum -c -; \
     tar -xzf /tmp/agy.tar.gz -C /tmp antigravity; \
-    install -m 755 /tmp/antigravity "$HOME/.local/bin/agy"; \
+    install -m 755 /tmp/antigravity "$HOME/.gemini/bin/agy"; \
     rm -f /tmp/agy.tar.gz /tmp/antigravity; \
-    "$HOME/.local/bin/agy" install || true
+    "$HOME/.gemini/bin/agy" install || true
 USER root
 RUN ln -sf /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
-    && ln -s /home/rstudio/.local/bin/agy /usr/local/bin/agy
+    && ln -s /home/rstudio/.gemini/bin/agy /usr/local/bin/agy
 
 # An SSH server, so `gh codespace ssh` works: the launcher's Codespace check
 # runs its commands that way. Nothing starts it until gh asks.
@@ -216,7 +218,7 @@ RUN npm install -g @observablehq/framework@1.13.4 && observable --version \
 # Codespace starts. Updating one means bumping its ARG here; vscode-R must
 # also match the launcher's pin. See image/bake-extensions.sh.
 ARG RT_EXT_VERSION=1.3.0
-ARG VSCODE_R_VERSION=3.2.2
+ARG VSCODE_R_VERSION=3.6.0
 ARG R_SYNTAX_EXT_VERSION=0.1.5
 ARG QUARTO_EXT_VERSION=1.141.0
 ARG LIVESERVER_EXT_VERSION=5.7.10
@@ -246,7 +248,7 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # launch of one is instant.
 ARG COURSE_PKG_REFRESH=2026-12-21
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
- && R -q -e 'pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), upgrade = TRUE, dependencies = TRUE)' \
+ && R -q -e 'pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), dependencies = TRUE)' \
  && HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials()' \
  && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 USER root
