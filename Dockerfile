@@ -157,6 +157,11 @@ USER root
 RUN ln -sf /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
     && ln -s /home/rstudio/.local/bin/agy /usr/local/bin/agy
 
+# An SSH server, so `gh codespace ssh` works: the launcher's Codespace check
+# runs its commands that way. Nothing starts it until gh asks.
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server \
+    && rm -rf /var/lib/apt/lists/*
+
 # Small fixes for a container with no desktop:
 #  - xdg-open forwards URLs to the VS Code client (Live Server needs it).
 #  - An empty first-run notice replaces GitHub's "Welcome to Codespaces" text.

@@ -53,7 +53,13 @@ notice=/usr/local/etc/vscode-dev-containers/first-run-notice.txt
 test -f "$notice"
 test ! -s "$notice"
 grep -q "first-run-notice" /etc/bash.bashrc
+# A new user's first terminal in the editor prints nothing from the image.
+mkdir "$work/home"
+said="$(HOME="$work/home" TERM_PROGRAM=vscode script -qec 'bash -ic true' /dev/null 2>&1 | tr -d '\r')"
+if [ -n "${said//[[:space:]]/}" ]; then echo "a first terminal prints: $said" >&2; exit 1; fi
 echo "OK   first-run notice"
+test -x /usr/sbin/sshd
+echo "OK   SSH server installed"
 
 # Every baked extension is recorded as pinned and its directory exists.
 python3 - <<'PY'
