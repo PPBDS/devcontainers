@@ -26,7 +26,7 @@ Replace `X.Y.Z` with the latest tag from the [releases page](https://github.com/
 ## What's inside
 
 - **R** 4.6 on Rocker's `r-ver` base (Ubuntu 26.04), with the `arf` console, Quarto, `httpgd` and `pak`.
-- **R packages**: the tidyverse, `tidymodels` with three light engines, tables and reporting (`gt`, `marginaleffects`, `easystats`), maps and census data (`sf`, `tidycensus`, `mapgl`), interactive output (`plotly`, `leaflet`, `shiny`, `shinylive`), images and animation (`magick`, `gganimate`), and package development (`devtools`, `pkgdown`). The full list is [image/r-packages.txt](image/r-packages.txt).
+- **R packages**: the tidyverse, `tidymodels` with three light engines, tables and reporting (`gt`, `marginaleffects`, `patchwork`), maps and census data (`sf`, `tidycensus`, `mapgl`), interactive output (`plotly`, `leaflet`, `shiny`, `shinylive`), images and animation (`magick`, `gganimate`), and package development (`devtools`, `pkgdown`). The full list is [image/r-packages.txt](image/r-packages.txt).
 - **Course packages**: `techne.tutorials` and `openintro.modern`, with every tutorial pre-rendered.
 - **Python** 3.12 at `/opt/venv`, from a pinned lockfile: numpy, pandas, matplotlib, seaborn, scikit-learn, statsmodels, Jupyter and more ([requirements.txt](requirements.txt)). `pip install` works.
 - **Observable Framework** for standalone data apps. Quarto's `{ojs}` cells need nothing extra.

@@ -6,6 +6,8 @@ set -euo pipefail
 here="$(dirname "$0")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+# Everything the checks write to a temporary directory goes with it.
+export TMPDIR="$work"
 cd "$work"
 
 # Command-line tools are on PATH and run.
@@ -46,12 +48,18 @@ test "$(BROWSER=$work/helper.sh CODESPACE_NAME=my-space GITHUB_CODESPACES_PORT_F
         xdg-open http://127.0.0.1:5500/a.html)" = "got: https://my-space-5500.app.github.dev/a.html"
 echo "OK   xdg-open"
 
-# The first-run notice exists and is empty; `quarto` is the shell function.
+# The first-run notice is empty, and the shell start-up file still prints it.
 notice=/usr/local/etc/vscode-dev-containers/first-run-notice.txt
 test -f "$notice"
 test ! -s "$notice"
-bash -ic 'type quarto' 2> /dev/null | grep -q "is a function"
-echo "OK   first-run notice and quarto create shim"
+grep -q "first-run-notice" /etc/bash.bashrc
+# A new user's first terminal in the editor prints nothing from the image.
+mkdir "$work/home"
+said="$(HOME="$work/home" TERM_PROGRAM=vscode script -qec 'bash -ic true' /dev/null 2>&1 | tr -d '\r')"
+if [ -n "${said//[[:space:]]/}" ]; then echo "a first terminal prints: $said" >&2; exit 1; fi
+echo "OK   first-run notice"
+test -x /usr/sbin/sshd
+echo "OK   SSH server installed"
 
 # Every baked extension is recorded as pinned and its directory exists.
 python3 - <<'PY'
@@ -67,6 +75,8 @@ print("OK   extensions pinned:", ", ".join(f'{e["identifier"]["id"]}@{e["version
 PY
 
 # The tutorials are pre-rendered.
-test -f "$HOME/.cache/R/learnr2/learnr2/hello-learnr2/index.html"
+test -f "$HOME/.cache/R/learnr2/techne.tutorials/orientation/index.html"
+extra=$(ls "$HOME/.cache/R/learnr2" | grep -vxE 'techne\.tutorials|openintro\.modern|learnr2' || true)
+test -z "$extra"
 echo "OK   tutorials pre-rendered"
 echo "SMOKE TESTS PASSED"
