@@ -262,11 +262,14 @@ else
   fail "terminal.integrated.initialHint is not false (the Copilot CLI hint would return)"
 fi
 
-# ---- nothing is hidden from the Explorer ---------------------------------
-if grep -qsE '"files\.exclude"' "$here/devcontainer.json" "$here/../.vscode/settings.json"; then
-  fail "files.exclude is set: students should see every folder"
+# ---- the Explorer hides .github and nothing else -------------------------
+# (VS Code itself hides .git.)
+hidden="$(cat "$here/devcontainer.json" "$here/../.vscode/settings.json" 2>/dev/null \
+          | grep -oE '"\*\*/[^"]+" *: *true' | grep -vF '"**/.github"' || true)"
+if [[ -n "$hidden" ]]; then
+  fail "the Explorer hides more than .github: $hidden"
 else
-  ok "no folder is hidden from the Explorer"
+  ok "the Explorer hides nothing beyond .github"
 fi
 
 # ---- verdict ------------------------------------------------------------
