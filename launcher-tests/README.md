@@ -12,7 +12,7 @@ Every script but `codespace-check.sh` reads the launcher's files from
 | Script | What it checks | Where it runs |
 |---|---|---|
 | `launcher-tests.sh` | `setup.sh`, `welcome.sh`, the settings in `devcontainer.json` | the student image |
-| `connect-repo-tests.sh` | which steps `connect-repo` runs or skips | the student image |
+| `connect-repo-tests.sh` | which steps `connect-repo` runs or skips; with `signin.py`, that its sign-in reaches GitHub's one-time code | the student image |
 | `editor-e2e/run.sh` | VS Code itself: terminals, R session, plots, help, notifications | the student image |
 | `tutorial-e2e/run.sh` | one tutorial, start to finish | the student image |
 | `about-check.sh` | the launcher's About text names the pinned release | anywhere |

@@ -4,9 +4,11 @@
 # "skipped:", for a student with a dotfiles repo and a GH_TOKEN secret, for a
 # student with neither, and for a second run.
 #
-# GitHub is never contacted: `gh` and `code` are stand-ins on PATH, and HOME
-# is a throwaway folder. Needs a writable /workspaces, so it runs in CI
-# (.github/workflows/launcher-tests.yml), as root in the student image.
+# For those, GitHub is never contacted: `gh` and `code` are stand-ins on
+# PATH, and HOME is a throwaway folder. A last check runs the image's real
+# gh as far as GitHub's one-time code. Needs a writable /workspaces, so it
+# runs in CI (.github/workflows/launcher-tests.yml), as root in the student
+# image.
 set -euo pipefail
 
 here="$(cd "${LAUNCHER:?set LAUNCHER to the .devcontainer folder of the launcher}" && pwd)"
@@ -112,6 +114,25 @@ expect "skipped: gh auth login"                 "re-run: sign-in skipped"
 expect "skipped: git config credential.helper"  "re-run: credential store skipped"
 expect "skipped: gh repo create/clone"          "re-run: repo step skipped"
 if [[ "$(grep -c '^auth login' "$home/calls")" -eq 1 ]]; then ok "re-run: gh auth login ran once in total"; else fail "re-run: gh auth login ran again"; fi
+
+# ---- the real gh: sign-in goes straight to GitHub's one-time code ----------
+# connect-repo's own `gh auth login` line, run by signin.py with the image's
+# gh in a terminal, signed out. It presses Enter at the one question a
+# student expects; gh must then show a one-time code (it asks github.com
+# for one, so this needs the network). A gh that asks anything else fails.
+login="$(grep -E '^ *NODE_NO_WARNINGS=1 gh auth login ' "$here/connect-repo.sh" | head -1 | sed 's/^ *//')"
+if [[ -z "$login" ]]; then
+  fail "sign-in: cannot find the gh auth login line in connect-repo.sh"
+else
+  mkdir -p "$work/signed-out"
+  out="$(env -i PATH="$PATH" HOME="$work/signed-out" TERM=xterm BROWSER=true \
+         timeout -k 5 70 python3 "$(dirname "${BASH_SOURCE[0]}")/signin.py" "$login" 2>&1 || true)"
+  if has "one-time code" && [[ "$(grep -c '^? ' <<<"$out")" -le 2 ]] && ! has "[Use arrows"; then
+    ok "sign-in: one Enter leads to GitHub's one-time code"
+  else
+    fail "sign-in: did not reach the one-time code after one Enter — gh showed: $out"
+  fi
+fi
 
 echo
 if [[ "$fails" -gt 0 ]]; then
