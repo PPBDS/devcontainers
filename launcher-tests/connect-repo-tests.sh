@@ -2,7 +2,7 @@
 #
 # Tests for connect-repo.sh's decisions: which steps run and which print
 # "skipped:", for a student with a dotfiles repo and a GH_TOKEN secret, for a
-# student with neither, and for a second run.
+# student with neither, and for a second run; and when a repo gets AGENTS.md.
 #
 # For those, GitHub is never contacted: `gh` and `code` are stand-ins on
 # PATH, and HOME is a throwaway folder. A last check runs the image's real
@@ -41,14 +41,22 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/code"
 chmod +x "$work/bin/gh" "$work/bin/code"
 
 # connect <home> [VAR=value ...]: run connect-repo with that HOME and only
-# the named variables; output lands in $out.
+# the named variables; output lands in $out. The arguments are $repo unless
+# cr_args is set; the script is $here/connect-repo.sh unless cr_script is set.
+cr_args=()
+cr_script=""
 connect() {
   local home="$1"; shift
   mkdir -p "$home"
+  [[ "${#cr_args[@]}" -gt 0 ]] || cr_args=("$repo")
   out="$(env -i PATH="$work/bin:$PATH" HOME="$home" GH_STUB_DIR="$home" \
          GITHUB_TOKEN=built-in-token "$@" \
-         bash "$here/connect-repo.sh" "$repo" 2>&1)" || fail "connect-repo exited non-zero: $out"
+         bash "${cr_script:-$here/connect-repo.sh}" "${cr_args[@]}" 2>&1)" || fail "connect-repo exited non-zero: $out"
+  cr_args=()
+  cr_script=""
 }
+# Files in the repo, .git aside, one per line.
+files()   { find "/workspaces/$repo" -mindepth 1 -maxdepth 1 ! -name .git -printf '%f\n' | sort; }
 skipped() { grep -c '^→ skipped:' <<<"$out" || true; }
 has()     { grep -qF -- "$1" <<<"$out"; }
 expect()  { if has "$1"; then ok "$2"; else fail "$2 — output was: $out"; fi; }
@@ -77,11 +85,96 @@ if [[ "$(cat "$home/.config/codespace-starter/student-repo")" == "$repo" ]]; the
 else
   fail "dotfiles: marker missing"
 fi
-# The new repo holds nothing the student did not put there.
-if [[ -z "$(find "/workspaces/$repo" -mindepth 1 -maxdepth 1 ! -name .git)" ]]; then
-  ok "dotfiles: the new repo is empty"
+# A new repo holds AGENTS.md and nothing else, and the file is not committed.
+if [[ "$(files)" == "AGENTS.md" ]] && cmp -s "$here/student-AGENTS.md" "/workspaces/$repo/AGENTS.md"; then
+  ok "new repo: AGENTS.md is the only file and matches student-AGENTS.md"
 else
-  fail "dotfiles: connect-repo put files in the new repo: $(ls -A "/workspaces/$repo")"
+  fail "new repo: expected only AGENTS.md, identical to student-AGENTS.md; found: $(files)"
+fi
+expect "added AGENTS.md" "new repo: the line saying AGENTS.md was added"
+expect "--clean skips it" "new repo: that line names --clean"
+if [[ "$(git -C "/workspaces/$repo" status --porcelain)" == "?? AGENTS.md" ]]; then
+  ok "new repo: AGENTS.md is left uncommitted"
+else
+  fail "new repo: git status is not one untracked AGENTS.md: $(git -C "/workspaces/$repo" status --porcelain)"
+fi
+
+# A second run on the folder adds nothing and leaves the student's edits.
+echo "my own rules" > "/workspaces/$repo/AGENTS.md"
+connect "$home" GH_TOKEN=secret-token
+if [[ "$(files)" == "AGENTS.md" && "$(cat "/workspaces/$repo/AGENTS.md")" == "my own rules" ]]; then
+  ok "existing folder: nothing added, the student's AGENTS.md unchanged"
+else
+  fail "existing folder: files or AGENTS.md changed: $(files)"
+fi
+refute "AGENTS.md" "existing folder: no line about AGENTS.md"
+rm "/workspaces/$repo/AGENTS.md"
+connect "$home" GH_TOKEN=secret-token
+if [[ -z "$(files)" ]]; then ok "existing folder without AGENTS.md: none added"; else fail "existing folder: AGENTS.md was added: $(files)"; fi
+rm -rf "/workspaces/$repo"
+
+# --clean and -c, before and after the name: no file, and a skipped line.
+n=0
+for form in "--clean $repo" "$repo --clean" "-c $repo" "$repo -c"; do
+  n=$((n + 1))
+  read -r -a cr_args <<<"$form"
+  connect "$work/clean-$n" GH_TOKEN=secret-token
+  if [[ -d "/workspaces/$repo/.git" && -z "$(files)" ]] && has "skipped: AGENTS.md"; then
+    ok "clean: '${form/$repo/<name>}' creates the repo without AGENTS.md"
+  else
+    fail "clean: '${form/$repo/<name>}' — files: $(files 2>&1) — output was: $out"
+  fi
+  rm -rf "/workspaces/$repo"
+done
+
+# Cloning a repo that exists on GitHub: no file.
+home="$work/clone"
+mkdir -p "$home"
+touch "$home/repo-exists"
+connect "$home" GH_TOKEN=secret-token
+expect "→ gh repo clone $repo" "clone: the repo is cloned"
+if [[ -d "/workspaces/$repo/.git" && -z "$(files)" ]]; then ok "clone: no AGENTS.md added"; else fail "clone: files were added: $(files 2>&1)"; fi
+refute "AGENTS.md" "clone: no line about AGENTS.md"
+rm -rf "/workspaces/$repo"
+
+# An unknown option: usage, exit 2, nothing created.
+for form in "--bogus $repo" "$repo -x"; do
+  read -r -a bad <<<"$form"
+  rc=0
+  out="$(env -i PATH="$work/bin:$PATH" HOME="$work/bad" GH_STUB_DIR="$work/bad" GH_TOKEN=secret-token \
+         bash "$here/connect-repo.sh" "${bad[@]}" 2>&1)" || rc=$?
+  if [[ "$rc" -eq 2 ]] && has "Usage: connect-repo" && [[ ! -e "/workspaces/$repo" ]]; then
+    ok "unknown option: '${form/$repo/<name>}' prints usage and exits 2"
+  else
+    fail "unknown option: '${form/$repo/<name>}' exited $rc — output was: $out"
+  fi
+done
+
+# Run by a relative path, the way a student types it.
+home="$work/relative"
+mkdir -p "$home"
+rc=0
+out="$(cd "$here/.." && env -i PATH="$work/bin:$PATH" HOME="$home" GH_STUB_DIR="$home" GH_TOKEN=secret-token \
+       bash "${here##*/}/connect-repo.sh" "$repo" 2>&1)" || rc=$?
+if [[ "$rc" -eq 0 ]] && cmp -s "$here/student-AGENTS.md" "/workspaces/$repo/AGENTS.md"; then
+  ok "relative path: AGENTS.md still arrives"
+else
+  fail "relative path: exited $rc or AGENTS.md missing — output was: $out"
+fi
+rm -rf "/workspaces/$repo"
+
+# The copy fails (no source file): a warning, and everything else happens.
+mkdir -p "$work/no-source"
+cp "$here/connect-repo.sh" "$work/no-source/"
+home="$work/copy-fails"
+cr_script="$work/no-source/connect-repo.sh"
+connect "$home" GH_TOKEN=secret-token
+expect "Could not add AGENTS.md" "copy fails: a warning is printed"
+expect "Connected: /workspaces/$repo" "copy fails: still ends with the Connected line"
+if [[ "$(cat "$home/.config/codespace-starter/student-repo" 2>/dev/null)" == "$repo" && -z "$(files)" ]]; then
+  ok "copy fails: marker written, repo left empty"
+else
+  fail "copy fails: marker missing or files present: $(files 2>&1)"
 fi
 rm -rf "/workspaces/$repo"
 
