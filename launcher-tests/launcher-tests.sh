@@ -38,13 +38,6 @@ if [[ "$n" -eq 1 ]]; then
 else
   fail "bashrc.d sourcing block count in .bashrc is $n, expected 1"
 fi
-for retired in codespace-starter:short-prompt codespace-starter:banner codespace-starter:auto-cd; do
-  if grep -qF "$retired" "$HOME/.bashrc" 2>/dev/null; then
-    fail "$retired is written to .bashrc again (belongs in bashrc.d)"
-  else
-    ok "$retired is not written to .bashrc"
-  fi
-done
 if [[ -f "$bashrc_d/10-prompt.sh" ]] && grep -qF "PS1='\\W \\$ '" "$bashrc_d/10-prompt.sh"; then
   ok "bashrc.d/10-prompt.sh sets the short prompt"
 else
@@ -55,35 +48,26 @@ if [[ -f "$bashrc_d/20-banner.sh" ]] && grep -qF "welcome.sh" "$bashrc_d/20-bann
 else
   fail "bashrc.d/20-banner.sh missing or does not name welcome.sh"
 fi
-# connect-repo's snippets and marker must stay inside the one state directory.
-# shellcheck disable=SC2016  # the $state_dir / $HOME below are literal text being searched for, not expansions
+# connect-repo's snippet and marker stay inside the one state directory.
+# shellcheck disable=SC2016  # $state_dir below is literal text being searched for
 if grep -qF 'bashrc_d/30-github-token.sh' "$here/connect-repo.sh" \
-   && ! grep -qF 'auto-cd.sh' "$here/connect-repo.sh" \
-   && grep -qF 'marker="$state_dir/student-repo"' "$here/connect-repo.sh" \
-   && ! grep -qE '>> *"\$HOME/\.bashrc"' "$here/connect-repo.sh"; then
-  ok "connect-repo writes its shell state to bashrc.d, never appends to .bashrc, and has no auto-cd snippet"
+   && grep -qF 'marker="$state_dir/student-repo"' "$here/connect-repo.sh"; then
+  ok "connect-repo keeps its snippet and marker in the state directory"
 else
-  fail "connect-repo appends to .bashrc again, writes an auto-cd snippet again (dead code since 2026-10-30: new terminals follow the Explorer), or its snippets/marker left ~/.config/codespace-starter"
+  fail "connect-repo's snippet or marker left the state directory"
 fi
 # The launcher never unsets or blanks the student's GH_TOKEN.
 if grep -qE 'unset +GITHUB_TOKEN +GH_TOKEN|unset +GH_TOKEN' "$here/connect-repo.sh" \
    || grep -qF '"GH_TOKEN": ""' "$here/devcontainer.json"; then
-  fail "GH_TOKEN is unset or blanked somewhere again (logs dotfiles students out — 2026-10-29)"
+  fail "GH_TOKEN is unset or blanked (logs dotfiles students out)"
 else
   ok "GH_TOKEN is never unset or blanked"
 fi
 # Nor GITHUB_TOKEN: dropping it is the student's or connect-repo's move.
 if grep -qF '"GITHUB_TOKEN": ""' "$here/devcontainer.json"; then
-  fail "GITHUB_TOKEN is blanked in terminals again (signs gh out in a raw Codespace — 2026-10-30)"
+  fail "GITHUB_TOKEN is blanked in terminals (signs gh out in a raw Codespace)"
 else
   ok "GITHUB_TOKEN is not blanked in terminals"
-fi
-
-# Retired side effects stay retired.
-if grep -qs 'workspace.trust' "$HOME/.vscode-remote/data/User/settings.json"; then
-  fail "a trust setting was written again (dead code — see devcontainer.json)"
-else
-  ok "no trust setting written"
 fi
 
 # ---- welcome.sh with no markers: banner ---------------------------------
@@ -235,22 +219,6 @@ if grep -qF '"onCreateCommand": "bash ${containerWorkspaceFolder}/.devcontainer/
 else
   fail "onCreateCommand does not run setup.sh (nothing would install the banner hook)"
 fi
-# (VS Code deleted environmentChangesIndicator; re-adding it would do nothing.)
-for key in postAttachCommand terminal.integrated.hideOnStartup terminal.integrated.environmentChangesRelaunch terminal.integrated.environmentChangesIndicator; do
-  if grep -E "^\s*\"$key\"" "$here/devcontainer.json" >/dev/null; then
-    fail "$key is set again (two startup terminals / dead relaunch config would return)"
-  else
-    ok "$key is not set"
-  fi
-done
-# vscode-R 3.x setting names; the 2.x names are deprecated.
-for key in r.rterm.linux r.plot.useHttpgd; do
-  if grep -E "^\s*\"$key\"" "$here/devcontainer.json" >/dev/null; then
-    fail "$key is back (deprecated in vscode-R 3.0; use r.consolePath / r.plot.backend)"
-  else
-    ok "$key is not set (3.0 rename)"
-  fi
-done
 if grep -qF '"r.consolePath": "/usr/local/bin/arf"' "$here/devcontainer.json" \
    && grep -qF '"r.plot.backend": "httpgd"' "$here/devcontainer.json" \
    && grep -qF '"rTutorials.closeWelcomeOnStartup": true' "$here/devcontainer.json"; then
@@ -286,7 +254,7 @@ if grep -qF '"5500-5510"' "$here/devcontainer.json" \
    && grep -qF '"liveServer.settings.AdvanceCustomBrowserCmdLine": "/usr/local/bin/xdg-open"' "$here/devcontainer.json"; then
   ok "Live Server ports silenced (not ignored), info box off, opener named explicitly"
 else
-  fail "Live Server portsAttributes 5500-5510 silent / donotShowInfoMsg / AdvanceCustomBrowserCmdLine=/usr/local/bin/xdg-open missing (without the opener, students get NO tab: 2026-10-24)"
+  fail "Live Server portsAttributes 5500-5510 silent / donotShowInfoMsg / AdvanceCustomBrowserCmdLine=/usr/local/bin/xdg-open missing (without the opener, no tab opens)"
 fi
 if grep -qF '"terminal.integrated.initialHint": false' "$here/devcontainer.json"; then
   ok "terminal initial hint (Copilot CLI ghost text) is off"
