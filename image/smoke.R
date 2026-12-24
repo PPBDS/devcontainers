@@ -94,6 +94,17 @@ i <- read.dcf(system.file("DESCRIPTION", package = "sess"), field)[1, 1]
 if (!identical(b, i)) stop("installed sess revision ", i, " != bundled ", b)
 ok("sess matches the vscode-R bundle")
 
+# The language server can lint and format: lintr and styler are only
+# Suggested by languageserver, and without them every R file opens with an
+# error.
+s <- utils::packageDescription("languageserver", fields = "Suggests")
+for (p in c("lintr", "styler")) {
+  need <- sub(paste0(".*\\b", p, " *[(]>= *([^)]+)[)].*"), "\\1", gsub("\\s+", " ", s))
+  if (identical(need, gsub("\\s+", " ", s))) stop("languageserver no longer names a version of ", p)
+  if (packageVersion(p) < need) stop(p, " ", packageVersion(p), " is older than languageserver needs (", need, ")")
+  ok(p, as.character(packageVersion(p)), "meets languageserver's", need)
+}
+
 # A student can install into the site library.
 # The probe package must not already be in the image, or removing it would
 # break whatever depends on it.
