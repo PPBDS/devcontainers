@@ -245,6 +245,26 @@ def run(page):
     seen.extend(notifications(page))
     bar = status_bar(page)
 
+    # Opening an R file starts linting; a language server that cannot lint
+    # says so in an error notification.
+    type_in_terminal(page, 'writeLines("x <- 1", "lint-probe.R")')
+    time.sleep(2)
+    page.keyboard.press("Control+P")
+    box = page.locator(".quick-input-widget input")
+    box.wait_for(state="visible", timeout=15000)
+    box.fill("lint-probe.R")
+    page.locator(".quick-input-list .monaco-list-row").first.wait_for(timeout=15000)
+    time.sleep(1)
+    page.keyboard.press("Enter")
+    r_tab = wait_for_tab(page, r"lint-probe\.R", 30)
+    time.sleep(30)
+    shot(page, "4d-r-file")
+    seen.extend(notifications(page))
+    if r_tab:
+        ok("an R file opened in the editor")
+    else:
+        fail(f"the R file did not open; tabs: {tabs(page)}")
+
     # Open the notification centre so dismissed toasts are counted too.
     command(page, "Notifications: Show Notifications")
     time.sleep(2)
@@ -257,6 +277,11 @@ def run(page):
         fail(f"a notification mentions sess: {asks}")
     else:
         ok("no notification about sess")
+    backends = [n for n in notes if re.search(r"backend .* requires", n, re.I)]
+    if backends:
+        fail(f"the language server lacks a package: {backends}")
+    else:
+        ok("the language server has the packages it lints and formats with")
     installs = [n for n in notes if re.search(r"install|update|reload|restart", n, re.I)]
     if installs:
         fail(f"a notification asks to install, update or reload: {installs}")

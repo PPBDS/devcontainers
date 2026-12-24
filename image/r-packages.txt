@@ -74,6 +74,10 @@ av
 transformr
 camcorder
 
+# Optional for languageserver, which lints with one and formats with the other
+lintr
+styler
+
 # Imports of vscode-R's bundled `sess` package
 processx
 later
