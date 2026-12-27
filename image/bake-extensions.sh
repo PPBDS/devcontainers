@@ -4,8 +4,7 @@
 # attach. Run as rstudio. Arguments: publisher/name/version, one per extension.
 #
 # Each extension is unzipped from its .vsix (Open VSX; vscode-R from its
-# GitHub release, or from VSCODE_R_VSIX_URL, checked against
-# VSCODE_R_VSIX_SHA256, when the Dockerfile sets those) and recorded in
+# GitHub release) and recorded in
 # extensions.json with `pinned: true`, the only thing that stops VS Code
 # auto-updating a baked extension. The record needs the Marketplace ids in
 # the table below: add a row for a new extension.
@@ -31,16 +30,13 @@ for spec in "$@"; do
         *) echo "no Marketplace ids for $pub.$name: add them to the table" >&2; exit 1 ;;
     esac
 
-    sha=""
     url="https://open-vsx.org/api/${pub}/${name}/${ver}/file/${pub}.${name}-${ver}.vsix"
     if [ "$pub.$name" = "REditorSupport.r" ]; then
-        url="${VSCODE_R_VSIX_URL:-https://github.com/REditorSupport/vscode-R/releases/download/v${ver}/r-${ver}.vsix}"
-        sha="${VSCODE_R_VSIX_SHA256:-}"
+        url="https://github.com/REditorSupport/vscode-R/releases/download/v${ver}/r-${ver}.vsix"
     fi
     dir="$(printf '%s.%s-%s' "$pub" "$name" "$ver" | tr '[:upper:]' '[:lower:]')"
     tmp="$(mktemp -d)"
     curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$tmp/ext.vsix" "$url"
-    if [ -n "$sha" ]; then echo "$sha  $tmp/ext.vsix" | sha256sum -c -; fi
     python3 -m zipfile -e "$tmp/ext.vsix" "$tmp/x"
     mkdir -p "$ext_dir/$dir"
     cp -R "$tmp/x/extension/." "$ext_dir/$dir/"

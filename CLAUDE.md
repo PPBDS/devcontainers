@@ -20,7 +20,7 @@ It builds one Docker image, `ghcr.io/ppbds/devcontainer`, the environment studen
 ## What is in the image
 
 - Rocker's `r-ver` devcontainer base: R 4.6 on Ubuntu 26.04, user `rstudio`. No RStudio Server.
-- R packages from `image/r-packages.txt`, and the course packages `PPBDS/techne.tutorials` and `learnr2-tutorials/openintro.modern`, with every tutorial pre-rendered.
+- R packages from `image/r-packages.txt`, and the course packages `PPBDS/techne.tutorials` and `learnr2-tutorials/openintro.modern`, with every tutorial pre-rendered. `learnr2` is its development version, pinned to one commit by `LEARNR2_COMMIT`.
 - A Python 3.12 data-science environment at `/opt/venv`.
 - Quarto, the GitHub CLI, the `arf` R console, Observable Framework.
 - Five AI coding tools with no credentials: `claude`, `codex`, `agy`, `grok`, `aider`.

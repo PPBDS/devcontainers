@@ -218,14 +218,7 @@ RUN npm install -g @observablehq/framework@1.13.4 && observable --version \
 # Codespace starts. Updating one means bumping its ARG here; vscode-R must
 # also match the launcher's pin. See image/bake-extensions.sh.
 ARG RT_EXT_VERSION=1.3.0
-ARG VSCODE_R_VERSION=3.6.0
-# vscode-R is not the 3.6.0 release but its project's own build of a later
-# commit, which focuses a terminal opened from the "R Terminal" profile
-# (REditorSupport/vscode-R#1839). The build still calls itself 3.6.0 and
-# needs jdv >= 0.1.2. When a release contains that fix, set
-# VSCODE_R_VERSION to it and empty these two.
-ARG VSCODE_R_VSIX_URL=https://github.com/PPBDS/devcontainers/releases/download/mirror-vscode-r-44998f7/r-3.6.0-44998f7.vsix
-ARG VSCODE_R_VSIX_SHA256=4fd1485bbec8c49c18845594faa931729375fcc01a748a2fa21826d42eaa847e
+ARG VSCODE_R_VERSION=3.8.0
 ARG R_SYNTAX_EXT_VERSION=0.1.5
 ARG QUARTO_EXT_VERSION=1.141.0
 ARG LIVESERVER_EXT_VERSION=5.7.10
@@ -249,13 +242,14 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 
 # Course packages, from GitHub, with the packages they suggest
 # (dependencies = TRUE): a tutorial package's Suggests are what its tutorials
-# load. learnr2 comes from the snapshot as an ordinary dependency. Docker
+# load. learnr2 is its development version, at one pinned commit. Docker
 # reuses this layer until its text changes, so change COURSE_PKG_REFRESH to
-# pick up new commits. Then pre-render every tutorial, so a student's first
-# launch of one is instant.
-ARG COURSE_PKG_REFRESH=2026-12-21
+# pick up new commits of the course packages. Then pre-render every tutorial,
+# so a student's first launch of one is instant.
+ARG LEARNR2_COMMIT=aa1691bb8541faae636c0a541498895d16cafa66
+ARG COURSE_PKG_REFRESH=2026-12-27
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
- && R -q -e 'pak::pkg_install(c("PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), dependencies = TRUE)' \
+ && R -q -e 'pak::pkg_install(c(paste0("PPBDS/learnr2@", Sys.getenv("LEARNR2_COMMIT")), "PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), dependencies = TRUE)' \
  && HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials()' \
  && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 USER root

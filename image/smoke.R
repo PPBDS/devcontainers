@@ -44,12 +44,12 @@ extra <- setdiff(unique(learnr2::available_tutorials()$package), c(course, "lear
 if (length(extra)) stop("unexpected tutorial packages: ", paste(extra, collapse = ", "))
 ok("tutorial packages:", paste(course, collapse = ", "))
 
-# learnr2 is the CRAN build, and classic learnr stays out: the Tutorials
-# panel would list its tutorials too.
+# learnr2 is the development version from GitHub, and classic learnr stays
+# out: the Tutorials panel would list its tutorials too.
 d <- utils::packageDescription("learnr2")
-if (identical(d$RemoteType, "github")) stop("learnr2 came from GitHub, not CRAN")
+if (!identical(d$RemoteType, "github")) stop("learnr2 did not come from GitHub")
 if (requireNamespace("learnr", quietly = TRUE)) stop("classic learnr is installed")
-ok("learnr2", d$Version, "from CRAN; learnr absent")
+ok("learnr2", d$Version, "at commit", substr(d$RemoteSha, 1, 7), "; learnr absent")
 
 # Packages removed on purpose (see r-packages.txt) have not come back.
 back <- intersect(c("xgboost", "lightgbm", "catboost", "bonsai", "brms", "rstan"),
