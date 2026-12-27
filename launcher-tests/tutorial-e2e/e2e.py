@@ -140,6 +140,13 @@ def answer_question(page, index, qid):
         node.locator(".learnr2-image-paste").evaluate(JS_PASTE_IMAGE)
         node.locator(".learnr2-image-paste-preview").wait_for(state="visible")
         kind = "image"
+    elif node.locator(".learnr2-audio-record").count() > 0:
+        record = node.locator(".learnr2-audio-record")
+        record.click()
+        page.wait_for_timeout(1500)
+        record.click()
+        node.locator(".learnr2-audio-player").wait_for(state="visible")
+        kind = "voice"
     else:
         box = node.locator("textarea.learnr2-text-input, input.learnr2-text-input").first
         is_input = box.evaluate("e => e.tagName === 'INPUT'")
@@ -239,8 +246,13 @@ def answers_by_id(d):
 
 def with_browser(args, fn):
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
-        context = browser.new_context(accept_downloads=True, viewport={"width": 1280, "height": 900})
+        # Voice questions need a microphone: the full Chromium build answers
+        # getUserMedia() with a fake one (the default headless shell never
+        # answers), and the permission is granted so no prompt appears.
+        browser = pw.chromium.launch(channel="chromium", args=[
+            "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+        context = browser.new_context(accept_downloads=True, viewport={"width": 1280, "height": 900},
+                                      permissions=["microphone"])
         context.set_default_timeout(30000)
         page = context.new_page()
         page.on("pageerror", lambda e: log(f"PAGE ERROR: {e}"))
