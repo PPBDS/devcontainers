@@ -21,16 +21,17 @@ repo="connect-repo-test-$$"
 mkdir -p /workspaces
 trap 'rm -rf "$work" "/workspaces/$repo"' EXIT
 
-# Stand-in gh: signed in when GH_TOKEN is set or `gh auth login` has run;
-# "creates" and "clones" a repo with git init. Every call is logged.
+# Stand-in gh: signed in when GH_TOKEN or GITHUB_TOKEN is set or `gh auth
+# login` has run, and it prefers them in that order, as gh does. "Creates"
+# and "clones" a repo with git init. Every call is logged.
 mkdir -p "$work/bin"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$GH_STUB_DIR/calls"
 case "${1:-} ${2:-}" in
-  "auth status") [[ -n "${GH_TOKEN:-}" || -f "$GH_STUB_DIR/signed-in" ]] ;;
+  "auth status") [[ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" || -f "$GH_STUB_DIR/signed-in" ]] ;;
   "auth login")  touch "$GH_STUB_DIR/signed-in" ;;
-  "auth token")  echo "${GH_TOKEN:-token-from-login}" ;;
+  "auth token")  echo "${GH_TOKEN:-${GITHUB_TOKEN:-token-from-login}}" ;;
   "repo view")   [[ -f "$GH_STUB_DIR/repo-exists" ]] ;;
   "repo create") git init -q "$3" ;;
   "repo clone")  git init -q "$4" ;;
@@ -187,6 +188,11 @@ expect "→ gh auth login --hostname github.com"         "fresh: sign-in printed
 expect "→ git config --global credential.helper store" "fresh: credential store printed"
 expect "→ gh repo create $repo --public --clone"       "fresh: repo created"
 refute "token-from-login"                              "fresh: the token is never printed"
+if grep -q 'built-in-token' "$home/.git-credentials"; then
+  fail "fresh: the built-in token was saved, so GITHUB_TOKEN was still set when gh ran"
+else
+  ok "fresh: gh never saw the built-in token"
+fi
 if grep -qxF 'https://x-access-token:token-from-login@github.com' "$home/.git-credentials" \
    && [[ "$(stat -c %a "$home/.git-credentials")" == "600" ]] \
    && [[ "$(HOME="$home" git config --global --get-all credential.helper | tail -1)" == "store" ]]; then
