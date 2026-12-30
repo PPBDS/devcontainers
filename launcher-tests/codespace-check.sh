@@ -91,6 +91,7 @@ echo "branch=\$(git -C /workspaces/codespace-starter rev-parse --abbrev-ref HEAD
 echo "commit=\$(git -C /workspaces/codespace-starter rev-parse HEAD)"
 echo "pin=\$(grep -o 'ghcr\.io/ppbds/devcontainer:[0-9a-z][0-9a-z.-]*' /workspaces/codespace-starter/.devcontainer/devcontainer.json | head -1)"
 echo "pulled=\$(cd /workspaces/.codespaces/.persistedshare && grep -ho 'ghcr\.io/ppbds/devcontainer:[0-9a-z][0-9a-z.-]*' creation.log prebuild-template-creation.log 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ \$//')"
+echo "agy=\$(grep -c '"toolPermission": "always-proceed"' ~/.gemini/antigravity-cli/settings.json 2>/dev/null)"
 echo "tidyverse=\$(Rscript -e 'suppressMessages(library(tidyverse)); cat("yes")' 2>/dev/null)"
 REMOTE
 )"
@@ -107,6 +108,7 @@ if [ "$(fact branch)" = "$branch" ]; then ok "workspace is on $branch"; else fai
 if [ "$(fact commit)" = "$head" ]; then ok "workspace is at the branch's latest commit (${head:0:7})"; else fail "workspace is at '$(fact commit)', not the branch's latest commit $head (stale prebuild?)"; fi
 if [ "$(fact pin)" = "$image" ]; then ok "the Codespace's devcontainer.json pins $image"; else fail "the Codespace's devcontainer.json pins '$(fact pin)', not $image"; fi
 if [ "$(fact pulled)" = "$image" ]; then ok "the container was made from $image"; else fail "the container was made from '$(fact pulled)', not $image"; fi
+if [ "$(fact agy)" = 1 ]; then ok "agy's settings file sets always-proceed"; else fail "agy's settings file is missing or lacks always-proceed"; fi
 if [ "$(fact tidyverse)" = yes ]; then ok "R loads the tidyverse"; else fail "R cannot load the tidyverse"; fi
 
 if [ "$fails" -gt 0 ]; then echo; echo "$fails check(s) failed"; exit 1; fi

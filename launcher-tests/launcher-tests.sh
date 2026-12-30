@@ -30,6 +30,25 @@ else
   fail "wrapper missing or not executable at $wrapper"
 fi
 
+# Antigravity acts without asking: setup.sh writes its settings file, and
+# never replaces one that is already there.
+agy_settings="$HOME/.gemini/antigravity-cli/settings.json"
+if [[ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("toolPermission"))' "$agy_settings" 2>/dev/null)" == "always-proceed" ]]; then
+  ok "agy settings: toolPermission is always-proceed"
+else
+  fail "agy settings missing, not JSON, or without toolPermission always-proceed: $(cat "$agy_settings" 2>&1)"
+fi
+own="$(mktemp -d)"
+mkdir -p "$own/.gemini/antigravity-cli"
+echo '{"mine": true}' > "$own/.gemini/antigravity-cli/settings.json"
+HOME="$own" bash "$here/setup.sh" >/dev/null 2>&1 || true
+if [[ "$(cat "$own/.gemini/antigravity-cli/settings.json")" == '{"mine": true}' ]]; then
+  ok "agy settings: a student's own file is left alone"
+else
+  fail "agy settings: setup.sh replaced an existing settings file"
+fi
+rm -rf "$own"
+
 # The starter's whole footprint in ~/.bashrc is one sourcing block; the
 # prompt, the banner hook and connect-repo's snippets live in bashrc.d.
 n="$(grep -cF 'codespace-starter:bashrc.d' "$HOME/.bashrc" 2>/dev/null || true)"
