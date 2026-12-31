@@ -250,7 +250,7 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # COURSE_PKG_REFRESH to the tutorial packages' newest commits: every build
 # has their latest. Then pre-render every tutorial, one per core, so a
 # student's first launch of one is instant.
-ARG LEARNR2_COMMIT=1a873d8f288ec5e59411b35bbd924afd5255716b
+ARG LEARNR2_COMMIT=2990412a684e2a28c55202f7d9b809aa4b7e4c0c
 ARG COURSE_PKG_REFRESH=local
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
  && R -q -e 'pak::pkg_install(c(paste0("PPBDS/learnr2@", Sys.getenv("LEARNR2_COMMIT")), "PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), dependencies = TRUE)' \
