@@ -243,11 +243,12 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # Course packages, from GitHub, with the packages they suggest
 # (dependencies = TRUE): a tutorial package's Suggests are what its tutorials
 # load. learnr2 is its development version, at one pinned commit. Docker
-# reuses this layer until its text changes, so change COURSE_PKG_REFRESH to
-# pick up new commits of the course packages. Then pre-render every tutorial,
-# so a student's first launch of one is instant.
+# reuses this layer until its text changes, so build.yml sets
+# COURSE_PKG_REFRESH to the tutorial packages' newest commits: every build
+# has their latest. Then pre-render every tutorial, so a student's first
+# launch of one is instant.
 ARG LEARNR2_COMMIT=aa1691bb8541faae636c0a541498895d16cafa66
-ARG COURSE_PKG_REFRESH=2026-12-27
+ARG COURSE_PKG_REFRESH=local
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
  && R -q -e 'pak::pkg_install(c(paste0("PPBDS/learnr2@", Sys.getenv("LEARNR2_COMMIT")), "PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), dependencies = TRUE)' \
  && HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials()' \

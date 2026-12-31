@@ -63,14 +63,6 @@ grep -E '^[A-Za-z]' "$here/requirements.txt" | while IFS='=' read -r p _ v; do
   row "$p" "$v" "$(pypi_latest "$p")"
 done
 
-echo "== Course packages: GitHub commits since COURSE_PKG_REFRESH ($(arg COURSE_PKG_REFRESH))"
-since="$(arg COURSE_PKG_REFRESH | cut -c1-10)T00:00:00Z"
-for r in PPBDS/techne.tutorials learnr2-tutorials/openintro.modern; do
-  n="$(gh api "repos/$r/commits?since=$since&per_page=100" --jq length 2>/dev/null || echo '?')"
-  last="$(gh api "repos/$r/commits?per_page=1" --jq '.[0].commit.committer.date[:10]' 2>/dev/null || echo '?')"
-  printf '  %-34s %s new commit(s), last %s\n' "$r" "$n" "$last"
-done
-
 echo "== Launcher pin (must equal the latest release tag)"
 latest_tag="$(gh_latest PPBDS/devcontainers)"
 pin_of() { gh api "repos/$1/contents/$2" --jq .content 2>/dev/null | base64 -d | grep -oE 'ghcr\.io/ppbds/devcontainer:[0-9][0-9.]*' | head -1 | cut -d: -f2 || echo '?'; }

@@ -48,11 +48,21 @@ jobs:
         id: candidate
         run: echo "tag=${REGISTRY}/${IMAGE}:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
+      # Every build installs the newest course packages: the build argument
+      # names their latest commits, so that layer is rebuilt when one moves.
+      - name: Newest commits of the course packages
+        id: course
+        run: |
+          set -euo pipefail
+          sha() { git ls-remote "https://github.com/$1" HEAD | cut -c1-12 | grep .; }
+          echo "refresh=$(sha PPBDS/techne.tutorials)-$(sha learnr2-tutorials/openintro.modern)" | tee -a "$GITHUB_OUTPUT"
+
       - name: Build and push the candidate
         uses: docker/build-push-action@v7
         with:
           context: .
           push: true
+          build-args: COURSE_PKG_REFRESH=${{ steps.course.outputs.refresh }}
           tags: ${{ steps.candidate.outputs.tag }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
