@@ -9,6 +9,7 @@
 #   2. "R: Create R Terminal" attaches an R session.
 #   3. plot(1:10) opens the plot viewer and ?mean opens the help viewer.
 #   4. No notification asks to install `sess` (or anything else).
+#   5. Format Document tidies an R file.
 #
 # This is VS Code in a container, not Codespaces: it cannot catch behaviour
 # that only the Codespaces service has. codespace-check.sh covers that side.

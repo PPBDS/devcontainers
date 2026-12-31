@@ -265,6 +265,23 @@ def run(page):
     else:
         fail(f"the R file did not open; tabs: {tabs(page)}")
 
+    # Format Document tidies the file (the language server formats with styler).
+    page.locator(".editor-instance .view-lines").first.click()
+    page.keyboard.press("Control+A")
+    page.keyboard.type("y<-c(1,2)", delay=20)
+    time.sleep(1)
+    print("command palette picked:", command(page, "Format Document"))
+    wanted, text, end = "y <- c(1, 2)", "", time.time() + 45
+    while time.time() < end and wanted not in text:
+        time.sleep(1)
+        text = page.locator(".editor-instance .view-lines").first.inner_text().replace("\u00a0", " ")
+    shot(page, "4e-format")
+    seen.extend(notifications(page))
+    if wanted in text:
+        ok("Format Document tidied an R file")
+    else:
+        fail(f"Format Document left the R file as {text!r}")
+
     # Open the notification centre so dismissed toasts are counted too.
     command(page, "Notifications: Show Notifications")
     time.sleep(2)
