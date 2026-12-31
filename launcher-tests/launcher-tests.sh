@@ -280,7 +280,7 @@ else
 fi
 # The launcher's vscode-R pin must be the version the image bakes, or the
 # editor offers to reinstall `sess`. Checkable only inside the image.
-baked_dir="/home/rstudio/.vscode-remote/extensions"
+baked_dir="/home/codespace/.vscode-remote/extensions"
 if [[ -d "$baked_dir" && -n "$pinned" ]]; then
   if [[ -d "$baked_dir/reditorsupport.r-$pinned" ]]; then
     ok "image bakes the pinned vscode-R ($pinned)"

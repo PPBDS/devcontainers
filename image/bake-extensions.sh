@@ -1,7 +1,7 @@
 #!/bin/bash
-# Bake VS Code extensions into the rstudio user's VS Code server directory,
+# Bake VS Code extensions into the codespace user's VS Code server directory,
 # so the editor loads them at the first window paint and installs nothing at
-# attach. Run as rstudio. Arguments: publisher/name/version, one per extension.
+# attach. Run as codespace. Arguments: publisher/name/version, one per extension.
 #
 # Each extension is unzipped from its .vsix and recorded in extensions.json
 # with `pinned: true`, the only thing that stops VS Code auto-updating a

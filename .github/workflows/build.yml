@@ -90,7 +90,7 @@ jobs:
           users = [m.get("remoteUser") for m in meta if m.get("remoteUser")]
           print("label extensions:", exts, "| remoteUser:", users)
           assert exts == [], f"inherited extension list leaked into the label: {exts}"
-          assert users == ["rstudio"], f"remoteUser must stay rstudio, got {users}"
+          assert users == ["codespace"], f"remoteUser must stay codespace, got {users}"
           print("DEVCONTAINER METADATA LABEL OK")
           PY
 
