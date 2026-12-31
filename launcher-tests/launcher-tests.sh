@@ -49,6 +49,33 @@ else
 fi
 rm -rf "$own"
 
+# A commit in the starter's own clone is refused, with a pointer to
+# connect-repo. A copy of the launcher in someone else's repo gets no hook.
+starter="$(cd "$here/.." && pwd)"
+if git -C "$starter" remote get-url origin 2>/dev/null | grep -qi 'PPBDS/codespace-starter'; then
+  if out="$(git -C "$starter" -c user.name=t -c user.email=t@example.com commit --allow-empty -m probe 2>&1)"; then
+    fail "a commit in the starter succeeded"
+    git -C "$starter" reset -q --soft HEAD~1
+  elif grep -q 'connect-repo' <<<"$out"; then
+    ok "pre-commit hook: a commit in the starter is refused and names connect-repo"
+  else
+    fail "a commit in the starter failed without the hook's message: $out"
+  fi
+else
+  echo "  skipped: this checkout's origin is not PPBDS/codespace-starter, so no hook is expected"
+fi
+copy="$(mktemp -d)"
+git -C "$copy" init -q
+git -C "$copy" remote add origin https://github.com/someone/their-starter
+cp -R "$here" "$copy/.devcontainer"
+HOME="$(mktemp -d)" bash "$copy/.devcontainer/setup.sh" >/dev/null 2>&1 || true
+if [[ -e "$copy/.git/hooks/pre-commit" ]]; then
+  fail "setup.sh wrote a pre-commit hook into a repo that is not the starter"
+else
+  ok "pre-commit hook: not written in a copy of the launcher"
+fi
+rm -rf "$copy"
+
 # The starter's whole footprint in ~/.bashrc is one sourcing block; the
 # prompt, the banner hook and connect-repo's snippets live in bashrc.d.
 n="$(grep -cF 'codespace-starter:bashrc.d' "$HOME/.bashrc" 2>/dev/null || true)"
