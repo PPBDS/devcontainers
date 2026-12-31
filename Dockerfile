@@ -248,8 +248,8 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # load. learnr2 is its development version, at one pinned commit. Docker
 # reuses this layer until its text changes, so build.yml sets
 # COURSE_PKG_REFRESH to the tutorial packages' newest commits: every build
-# has their latest. Then pre-render every tutorial, one per core, so a student's first
-# launch of one is instant.
+# has their latest. Then pre-render every tutorial, one per core, so a
+# student's first launch of one is instant.
 ARG LEARNR2_COMMIT=1a873d8f288ec5e59411b35bbd924afd5255716b
 ARG COURSE_PKG_REFRESH=local
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
