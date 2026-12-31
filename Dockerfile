@@ -16,6 +16,14 @@
 # floats. To bump, copy the new index digest of :4.6 from GHCR.
 FROM ghcr.io/rocker-org/devcontainer/r-ver:4.6@sha256:e9ebf6110b9c1cf3c1002a21a2ef554fee21a7b3c2cd8cb49fd5352623acfa2f
 
+# The base image's user is `rstudio`. Renamed here, before anything is
+# installed in its home, to the name GitHub's own Codespaces image uses.
+RUN usermod -l codespace -d /home/codespace -m rstudio \
+    && groupmod -n codespace rstudio \
+    && mv /etc/sudoers.d/rstudio /etc/sudoers.d/codespace \
+    && sed -i 's/rstudio/codespace/' /etc/sudoers.d/codespace \
+    && ! grep -rl rstudio /etc/passwd /etc/group /etc/sudoers.d
+
 # OTEL: stop R printing an OpenTelemetry error on every render.
 # PKG_SYSREQS: pak must not try to apt-get system libraries; students cannot
 #   sudo. New system libraries go in the apt list below.
@@ -120,9 +128,9 @@ RUN npm install -g \
     && rm -rf /root/.npm /root/.cache/pip /root/.cache/uv /root/.grok
 
 # codex: no update check at startup; students cannot update a baked tool.
-RUN install -d -o rstudio -g rstudio /home/rstudio/.codex \
-    && printf '%s\n' 'check_for_update_on_startup = false' > /home/rstudio/.codex/config.toml \
-    && chown rstudio:rstudio /home/rstudio/.codex/config.toml
+RUN install -d -o codespace -g codespace /home/codespace/.codex \
+    && printf '%s\n' 'check_for_update_on_startup = false' > /home/codespace/.codex/config.toml \
+    && chown codespace:codespace /home/codespace/.codex/config.toml
 
 ARG QUARTO_VERSION=1.11.10
 RUN set -eu; \
@@ -133,7 +141,7 @@ RUN set -eu; \
     quarto --version
 
 # arf (the R console) and agy (Google's Antigravity CLI) install into the
-# rstudio user's home; the symlinks give them a path that names no user.
+# codespace user's home; the symlinks give them a path that names no user.
 # agy has no package registry and its installer always fetches the newest
 # build, so the file is pinned by version, build id and checksum. All three
 # values come from the installer's manifest; scripts/check-pins.sh reads it.
@@ -146,7 +154,7 @@ ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
 ARG AGY_VERSION=1.6.7
 ARG AGY_BUILD=6098544143237120
 ARG AGY_SHA512=2de21550d8eebf98b21e7c5bbb430dadece3dc66a1ae021cab3feeab2fe42b76fc5729f446f4d7158f645225034b78465dcbdbcda4b7cab20500744de58fba6b
-USER rstudio
+USER codespace
 RUN set -eu; \
     curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
         "https://github.com/eitsupi/arf/releases/download/v${ARF_VERSION}/arf-console-installer.sh" | sh; \
@@ -159,8 +167,8 @@ RUN set -eu; \
     rm -f /tmp/agy.tar.gz /tmp/antigravity; \
     "$HOME/.gemini/bin/agy" install || true
 USER root
-RUN ln -sf /home/rstudio/.cargo/bin/arf /usr/local/bin/arf \
-    && ln -s /home/rstudio/.gemini/bin/agy /usr/local/bin/agy
+RUN ln -sf /home/codespace/.cargo/bin/arf /usr/local/bin/arf \
+    && ln -s /home/codespace/.gemini/bin/agy /usr/local/bin/agy
 
 # An SSH server, so `gh codespace ssh` works: the launcher's Codespace check
 # runs its commands that way. Nothing starts it until gh asks.
@@ -182,7 +190,7 @@ RUN sed -i "s#https://p3m.dev/cran/__linux__/resolute/latest#https://packagemana
  && R -q -e 'r <- getOption("repos"); print(r); stopifnot(identical(names(r), "CRAN"), grepl("/resolute/[0-9]{4}-[0-9]{2}-[0-9]{2}$", r[["CRAN"]]))'
 
 # R packages: everything in image/r-packages.txt, in one step. The chmod
-# lets the rstudio user (in group staff) install and update packages later;
+# lets the codespace user (in group staff) install and update packages later;
 # _cache holds lock files that root would leave unreadable to that user.
 COPY image/r-packages.txt /tmp/r-packages.txt
 RUN R -q -e 'p <- trimws(readLines("/tmp/r-packages.txt")); pak::pkg_install(p[nzchar(p) & !startsWith(p, "#")], upgrade = TRUE)' \
@@ -228,7 +236,7 @@ ARG QUARTO_EXT_VERSION=1.142.0
 ARG LIVESERVER_EXT_VERSION=5.7.10
 ARG PDF_EXT_VERSION=1.2.2
 COPY image/bake-extensions.sh /tmp/bake-extensions.sh
-USER rstudio
+USER codespace
 RUN bash /tmp/bake-extensions.sh \
         "PPBDS/vscode-r-tutorials/${RT_EXT_VERSION}" \
         "REditorSupport/r/${VSCODE_R_VERSION}" \
@@ -238,9 +246,9 @@ RUN bash /tmp/bake-extensions.sh \
         "tomoki1207/pdf/${PDF_EXT_VERSION}"
 
 # The base image's label asks Codespaces to install an unpinned vscode-R at
-# attach. This replaces it: no extensions, and the user stays rstudio.
+# attach. This replaces it: no extensions, and the user stays codespace.
 # build.yml checks the label on the pushed image.
-LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-utils:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/pandoc:1\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-rig:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-packages:2\"},{\"remoteUser\":\"rstudio\"}]"
+LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-utils:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/pandoc:1\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-rig:2\"},{\"id\":\"ghcr.io/rocker-org/devcontainer-features/r-packages:2\"},{\"remoteUser\":\"codespace\"}]"
 
 # Course packages, from GitHub, with the packages they suggest
 # (dependencies = TRUE): a tutorial package's Suggests are what its tutorials
@@ -253,8 +261,8 @@ ARG LEARNR2_COMMIT=12eaf3106eb9f29caed828d9a4b207b6addce0d0
 ARG COURSE_PKG_REFRESH=local
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
  && R -q -e 'pak::pkg_install(c(paste0("PPBDS/learnr2@", Sys.getenv("LEARNR2_COMMIT")), "PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), dependencies = TRUE)' \
- && HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials(workers = parallel::detectCores())' \
- && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
+ && HOME=/home/codespace R -q -e 'learnr2::prerender_tutorials(workers = parallel::detectCores())' \
+ && rm -rf /tmp/Rtmp* /home/codespace/.cache/R/pkgcache
 USER root
 
 # Students install from "latest", not the build's snapshot.
@@ -262,14 +270,14 @@ RUN sed -i "s#https://packagemanager.posit.co/cran/__linux__/resolute/${P3M_SNAP
 
 # Tests of the finished image, run as the user a student is.
 COPY image/smoke.sh image/smoke.R image/smoke.py image/r-packages.txt /tmp/smoke/
-USER rstudio
+USER codespace
 RUN bash /tmp/smoke/smoke.sh
 USER root
 
 # Image-size guard: fail the build if a step left its caches behind.
 RUN set -eu; \
     rm -rf /tmp/smoke /tmp/bake-extensions.sh; \
-    for d in /root/.cache/R/pkgcache /home/rstudio/.cache/R/pkgcache /root/.npm /root/.cache/pip /root/.cache/uv /root/.grok /tmp; do \
+    for d in /root/.cache/R/pkgcache /home/codespace/.cache/R/pkgcache /root/.npm /root/.cache/pip /root/.cache/uv /root/.grok /tmp; do \
         [ -e "$d" ] || continue; \
         mb="$(du -sm "$d" | cut -f1)"; limit=10; [ "$d" = /tmp ] && limit=50; \
         echo "image-size guard: $d is ${mb} MB (limit ${limit})"; \

@@ -14,7 +14,7 @@
 # This is VS Code in a container, not Codespaces: it cannot catch behaviour
 # that only the Codespaces service has. codespace-check.sh covers that side.
 #
-# Runs as root in a container job; the editor runs as rstudio. Locally:
+# Runs as root in a container job; the editor runs as codespace. Locally:
 #   docker run --rm -v "$PWD":/w -w /w ghcr.io/ppbds/devcontainer:<pin> \
 #     bash launcher-tests/editor-e2e/run.sh
 set -euo pipefail
@@ -24,13 +24,13 @@ launcher="$(cd "${LAUNCHER:?set LAUNCHER to the .devcontainer folder of the laun
 out="${EDITOR_E2E_OUT:-/tmp/editor-e2e}"
 playwright_version="${PLAYWRIGHT_VERSION:-1.64.1}"
 port=8765
-home=/home/rstudio
+home=/home/codespace
 data="$home/.vscode-remote"
 ws=/workspaces/codespace-starter
 
 mkdir -p "$out"
 step() { printf '\n== %s\n' "$*"; }
-as_student() { runuser -u rstudio -- env HOME="$home" USER=rstudio "$@"; }
+as_student() { runuser -u codespace -- env HOME="$home" USER=codespace "$@"; }
 
 step "Playwright $playwright_version + Chromium"
 venv=/tmp/editor-e2e-venv
@@ -62,7 +62,7 @@ code_server() { as_student "$srv/bin/code-server" --server-data-dir "$data" "$@"
 step "Workspace, as a Codespace lays it out"
 mkdir -p "$ws"
 cp -R "$launcher" "$ws/.devcontainer"
-chown -R rstudio:rstudio /workspaces
+chown -R codespace:codespace /workspaces
 
 step "devcontainer.json: settings, extensions, onCreateCommand"
 "$py" "$here/devcontainer.py" "$ws/.devcontainer/devcontainer.json" "$out/plan.json"
@@ -71,7 +71,7 @@ mkdir -p "$data/data/Machine"
 # and the screenshots can read it.
 "$py" -c 'import json,sys; s=json.load(open(sys.argv[1]))["settings"]; s["terminal.integrated.gpuAcceleration"]="off"; json.dump(s, open(sys.argv[2],"w"), indent=2)' \
   "$out/plan.json" "$data/data/Machine/settings.json"
-chown -R rstudio:rstudio "$data/data"
+chown -R codespace:codespace "$data/data"
 
 have="$(code_server --list-extensions --show-versions | tr '[:upper:]' '[:lower:]')"
 "$py" -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["extensions"]))' "$out/plan.json" |

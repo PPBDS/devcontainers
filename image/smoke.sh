@@ -1,5 +1,5 @@
 #!/bin/bash
-# End-of-build checks on the finished image. Run as rstudio, the user a
+# End-of-build checks on the finished image. Run as codespace, the user a
 # student is. Any failure stops the build. The R and Python checks are in
 # smoke.R and smoke.py next to this file.
 set -euo pipefail
@@ -31,7 +31,7 @@ python "$here/smoke.py"
 pip install --no-cache-dir --quiet cowsay
 python -c "import cowsay"
 pip uninstall -y --quiet cowsay
-echo "OK   rstudio can pip install"
+echo "OK   codespace can pip install"
 
 # Quarto renders an R document (knitr) and a Python document (jupyter). The
 # Python chunk writes a file, which shows it ran.

@@ -25,7 +25,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 out="${TUTORIAL_E2E_OUT:-/tmp/tutorial-e2e}"
 # The image pre-renders every tutorial here; learnr2 reuses a current render.
-root="${TUTORIAL_E2E_CACHE:-/home/rstudio/.cache/R/learnr2}"
+root="${TUTORIAL_E2E_CACHE:-/home/codespace/.cache/R/learnr2}"
 pkg="${TUTORIAL_E2E_PACKAGE:-techne.tutorials}"
 name="${TUTORIAL_E2E_TUTORIAL:-orientation}"
 leave="${TUTORIAL_E2E_LEAVE:-3}"

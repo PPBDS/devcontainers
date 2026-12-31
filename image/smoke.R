@@ -1,4 +1,4 @@
-# R checks for the finished image. Run by smoke.sh as rstudio, with the site
+# R checks for the finished image. Run by smoke.sh as codespace, with the site
 # profile active, the way a student's R session starts. Any failure stops the
 # build.
 
@@ -113,7 +113,7 @@ if (probe %in% rownames(installed.packages())) stop(probe, " is already installe
 install.packages(probe, repos = "https://cloud.r-project.org", quiet = TRUE)
 stopifnot(requireNamespace(probe, quietly = TRUE))
 remove.packages(probe)
-ok("rstudio can install packages")
+ok("codespace can install packages")
 
 # pak reports no missing system package for V8 (the libnode-dev stand-in).
 stopifnot(requireNamespace("V8", quietly = TRUE))
