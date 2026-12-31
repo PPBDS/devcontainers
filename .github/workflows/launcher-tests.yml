@@ -97,8 +97,15 @@ jobs:
   tutorial:
     needs: pin
     runs-on: ubuntu-latest
-    name: Orientation end to end in the student image
+    name: ${{ matrix.tutorial }} end to end in the student image
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [techne.tutorials]
+        tutorial: [orientation, terminal-2, antigravity, analysis-1]
+        include:
+          - { package: openintro.modern, tutorial: hello-data }
     container:
       image: ${{ needs.pin.outputs.image }}
     steps:
@@ -107,11 +114,13 @@ jobs:
       - name: Run the tutorial end to end
         env:
           TUTORIAL_E2E_OUT: ${{ runner.temp }}/tutorial-e2e
+          TUTORIAL_E2E_PACKAGE: ${{ matrix.package }}
+          TUTORIAL_E2E_TUTORIAL: ${{ matrix.tutorial }}
         run: bash "$TESTS/tutorial-e2e/run.sh"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tutorial-e2e-${{ github.run_id }}
+          name: tutorial-e2e-${{ matrix.tutorial }}-${{ github.run_id }}
           path: ${{ runner.temp }}/tutorial-e2e
           if-no-files-found: ignore
 
