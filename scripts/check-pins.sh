@@ -48,7 +48,6 @@ extensions() {
   ext_row "quarto.quarto"            "$(arg QUARTO_EXT_VERSION)"      "$(vsm_latest quarto.quarto)"
   ext_row "ritwickdey.LiveServer"    "$(arg LIVESERVER_EXT_VERSION)"  "$(vsm_latest ritwickdey.LiveServer)"
   ext_row "tomoki1207.pdf"           "$(arg PDF_EXT_VERSION)"         "$(vsm_latest tomoki1207.pdf)"
-  ext_row "mechatroner.rainbow-csv"  "$(arg RAINBOW_CSV_EXT_VERSION)" "$(vsm_latest mechatroner.rainbow-csv)"
 }
 
 if [[ -n "$only_extensions" ]]; then
