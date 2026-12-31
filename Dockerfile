@@ -20,12 +20,9 @@ FROM ghcr.io/rocker-org/devcontainer/r-ver:4.6@sha256:e9ebf6110b9c1cf3c1002a21a2
 # installed in its home, to the name GitHub's own Codespaces image uses.
 RUN usermod -l codespace -d /home/codespace -m rstudio \
     && groupmod -n codespace rstudio \
-    && if [ -f /etc/sudoers.d/rstudio ]; then \
-         sed 's/rstudio/codespace/g' /etc/sudoers.d/rstudio > /etc/sudoers.d/codespace \
-         && chmod 0440 /etc/sudoers.d/codespace && rm /etc/sudoers.d/rstudio; \
-       fi \
-    && ! grep -rIl rstudio /etc/passwd /etc/group /etc/sudoers.d \
-    && id codespace
+    && mv /etc/sudoers.d/rstudio /etc/sudoers.d/codespace \
+    && sed -i 's/rstudio/codespace/' /etc/sudoers.d/codespace \
+    && ! grep -rl rstudio /etc/passwd /etc/group /etc/sudoers.d
 
 # OTEL: stop R printing an OpenTelemetry error on every render.
 # PKG_SYSREQS: pak must not try to apt-get system libraries; students cannot
