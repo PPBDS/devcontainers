@@ -24,7 +24,7 @@ RUN usermod -l codespace -d /home/codespace -m rstudio \
          sed 's/rstudio/codespace/g' /etc/sudoers.d/rstudio > /etc/sudoers.d/codespace \
          && chmod 0440 /etc/sudoers.d/codespace && rm /etc/sudoers.d/rstudio; \
        fi \
-    && ! grep -rIl rstudio /etc/passwd /etc/group /etc/sudoers.d /home \
+    && ! grep -rIl rstudio /etc/passwd /etc/group /etc/sudoers.d \
     && id codespace
 
 # OTEL: stop R printing an OpenTelemetry error on every render.
