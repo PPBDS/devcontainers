@@ -21,6 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # A baked extension that is behind shows students an "Update" button.
+      - name: Extensions are at their newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check-pins.sh --extensions
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Login to GHCR

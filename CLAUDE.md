@@ -14,7 +14,7 @@ It builds one Docker image, `ghcr.io/ppbds/devcontainer`, the environment studen
 | `image/bake-extensions.sh` | Installs and pins the VS Code extensions and vscode-R's `sess` package. |
 | `image/xdg-open` | Forwards URLs to the VS Code client (Live Server needs it). |
 | `image/smoke.sh`, `smoke.R`, `smoke.py` | Tests run on the finished image as the last build step. |
-| `scripts/check-pins.sh` | Prints every pinned version against upstream. Run it before a release. |
+| `scripts/check-pins.sh` | Prints every pinned version against upstream. Run it before a release. With `--extensions` it fails if a baked extension is behind; every build runs that. |
 | `.github/workflows/build.yml` | Builds, checks, and publishes the image. |
 
 ## What is in the image
