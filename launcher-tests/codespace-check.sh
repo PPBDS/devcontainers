@@ -77,7 +77,7 @@ done
 echo "extensions after $(( $(date +%s) - start )) s:"; printf '%s\n' "$ext" | sed 's/^/    /'
 if printf '%s\n' "$ext" | grep -q "^${r_pin/@/-}\$"; then ok "vscode-R is installed at the pinned version ($r_pin)"; else fail "vscode-R $r_pin is not installed"; fi
 if [ "$(printf '%s\n' "$ext" | grep -c '^reditorsupport\.r-[0-9]')" = 1 ]; then ok "exactly one vscode-R version"; else fail "more than one vscode-R version is installed"; fi
-for e in quarto.quarto ritwickdey.liveserver tomoki1207.pdf mechatroner.rainbow-csv ppbds.vscode-r-tutorials; do
+for e in quarto.quarto ritwickdey.liveserver tomoki1207.pdf ppbds.vscode-r-tutorials; do
   if printf '%s\n' "$ext" | grep -q "^$e-"; then ok "extension $e"; else fail "extension $e is missing"; fi
 done
 

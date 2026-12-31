@@ -30,7 +30,7 @@ Replace `X.Y.Z` with the latest tag from the [releases page](https://github.com/
 - **Course packages**: `techne.tutorials` and `openintro.modern`, with every tutorial pre-rendered.
 - **Python** 3.12 at `/opt/venv`, from a pinned lockfile: numpy, pandas, matplotlib, seaborn, scikit-learn, statsmodels, Jupyter and more ([requirements.txt](requirements.txt)). `pip install` works.
 - **Observable Framework** for standalone data apps. Quarto's `{ojs}` cells need nothing extra.
-- **VS Code extensions**, baked and pinned: vscode-R, Quarto, Live Server, a PDF viewer, Rainbow CSV and R Tutorials. Nothing installs when a Codespace starts.
+- **VS Code extensions**, baked and pinned: vscode-R, Quarto, Live Server, a PDF viewer and R Tutorials. Nothing installs when a Codespace starts.
 - **AI coding assistants**: see below.
 
 `xgboost`, `lightgbm`, `catboost` and `brms` with Stan were removed to keep the image small. A second-semester course will need them; `image/r-packages.txt` says how to restore them.

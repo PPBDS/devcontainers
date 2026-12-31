@@ -227,7 +227,6 @@ ARG R_SYNTAX_EXT_VERSION=0.1.5
 ARG QUARTO_EXT_VERSION=1.142.0
 ARG LIVESERVER_EXT_VERSION=5.7.10
 ARG PDF_EXT_VERSION=1.2.2
-ARG RAINBOW_CSV_EXT_VERSION=3.24.2
 COPY image/bake-extensions.sh /tmp/bake-extensions.sh
 USER rstudio
 RUN bash /tmp/bake-extensions.sh \
@@ -236,8 +235,7 @@ RUN bash /tmp/bake-extensions.sh \
         "REditorSupport/r-syntax/${R_SYNTAX_EXT_VERSION}" \
         "quarto/quarto/${QUARTO_EXT_VERSION}" \
         "ritwickdey/LiveServer/${LIVESERVER_EXT_VERSION}" \
-        "tomoki1207/pdf/${PDF_EXT_VERSION}" \
-        "mechatroner/rainbow-csv/${RAINBOW_CSV_EXT_VERSION}"
+        "tomoki1207/pdf/${PDF_EXT_VERSION}"
 
 # The base image's label asks Codespaces to install an unpinned vscode-R at
 # attach. This replaces it: no extensions, and the user stays rstudio.

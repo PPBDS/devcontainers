@@ -26,7 +26,6 @@ for spec in "$@"; do
         quarto.quarto)            ids="a1be81fc-0f3a-4f2e-92ee-3fdc7ab96c73|b21355c9-18d2-46e4-95da-d2d98de81e96|Quarto" ;;
         ritwickdey.LiveServer)    ids="46cc5bbd-b098-4568-9b87-f91e07d26f2d|17fd9a78-e430-4a78-add2-ade4a8830352|Ritwick Dey" ;;
         tomoki1207.pdf)           ids="6db08635-0c6a-45ba-9a4b-8c3e192c63c2|36dae390-559e-4374-bca8-a49ec1616c36|tomoki1207" ;;
-        mechatroner.rainbow-csv)  ids="3792588c-3d35-442d-91ea-fe6a755e8155|0d5438b6-325a-4f88-aa28-6192aa2cf2a6|mechatroner" ;;
         PPBDS.vscode-r-tutorials) ids="959ecd0d-2a3a-44e1-9d05-57daaadf7d11|00290cd8-4697-4abc-848c-6e398a7682e9|Preceptor's Primer for Bayesian Data Science" ;;
         *) echo "no Marketplace ids for $pub.$name: add them to the table" >&2; exit 1 ;;
     esac
