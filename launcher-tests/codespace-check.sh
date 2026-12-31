@@ -92,6 +92,7 @@ echo "commit=\$(git -C /workspaces/codespace-starter rev-parse HEAD)"
 echo "pin=\$(grep -o 'ghcr\.io/ppbds/devcontainer:[0-9a-z][0-9a-z.-]*' /workspaces/codespace-starter/.devcontainer/devcontainer.json | head -1)"
 echo "pulled=\$(cd /workspaces/.codespaces/.persistedshare && grep -ho 'ghcr\.io/ppbds/devcontainer:[0-9a-z][0-9a-z.-]*' creation.log prebuild-template-creation.log 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ \$//')"
 echo "agy=\$(grep -c '"toolPermission": "always-proceed"' ~/.gemini/antigravity-cli/settings.json 2>/dev/null)"
+echo "hook=\$(git -C /workspaces/codespace-starter commit --allow-empty -m probe 2>&1 | grep -c connect-repo)"
 echo "tidyverse=\$(Rscript -e 'suppressMessages(library(tidyverse)); cat("yes")' 2>/dev/null)"
 REMOTE
 )"
@@ -109,6 +110,7 @@ if [ "$(fact commit)" = "$head" ]; then ok "workspace is at the branch's latest 
 if [ "$(fact pin)" = "$image" ]; then ok "the Codespace's devcontainer.json pins $image"; else fail "the Codespace's devcontainer.json pins '$(fact pin)', not $image"; fi
 if [ "$(fact pulled)" = "$image" ]; then ok "the container was made from $image"; else fail "the container was made from '$(fact pulled)', not $image"; fi
 if [ "$(fact agy)" = 1 ]; then ok "agy's settings file sets always-proceed"; else fail "agy's settings file is missing or lacks always-proceed"; fi
+if [ "$(fact hook)" = 1 ]; then ok "a commit in the starter is refused and names connect-repo"; else fail "a commit in the starter was not refused by the hook"; fi
 if [ "$(fact tidyverse)" = yes ]; then ok "R loads the tidyverse"; else fail "R cannot load the tidyverse"; fi
 
 if [ "$fails" -gt 0 ]; then echo; echo "$fails check(s) failed"; exit 1; fi
