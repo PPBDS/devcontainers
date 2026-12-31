@@ -138,11 +138,14 @@ RUN set -eu; \
 # build, so the file is pinned by version, build id and checksum. All three
 # values come from the installer's manifest; scripts/check-pins.sh reads it.
 # agy goes where the Antigravity VS Code extension looks for it, so a student
-# who installs that extension does not download a second copy.
+# who installs that extension does not download a second copy. agy replaces
+# itself with the newest version in the background unless told not to; the
+# variable keeps students on the pinned one.
 ARG ARF_VERSION=0.7.4
-ARG AGY_VERSION=1.6.1
-ARG AGY_BUILD=5833254750781440
-ARG AGY_SHA512=30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0
+ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
+ARG AGY_VERSION=1.6.7
+ARG AGY_BUILD=6098544143237120
+ARG AGY_SHA512=2de21550d8eebf98b21e7c5bbb430dadece3dc66a1ae021cab3feeab2fe42b76fc5729f446f4d7158f645225034b78465dcbdbcda4b7cab20500744de58fba6b
 USER rstudio
 RUN set -eu; \
     curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
