@@ -20,6 +20,9 @@ echo "OK   command-line tools"
 test -x "$HOME/.gemini/bin/agy"
 test "$(readlink -f "$(command -v agy)")" = "$HOME/.gemini/bin/agy"
 echo "OK   agy at ~/.gemini/bin"
+# agy stays at the pinned version only while this is set.
+test "${AGY_CLI_DISABLE_AUTO_UPDATE:-}" = true
+echo "OK   agy $(agy --version) will not update itself"
 
 Rscript "$here/smoke.R"
 python "$here/smoke.py"
