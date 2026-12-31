@@ -248,13 +248,13 @@ LABEL devcontainer.metadata="[{\"id\":\"ghcr.io/devcontainers/features/common-ut
 # load. learnr2 is its development version, at one pinned commit. Docker
 # reuses this layer until its text changes, so build.yml sets
 # COURSE_PKG_REFRESH to the tutorial packages' newest commits: every build
-# has their latest. Then pre-render every tutorial, so a student's first
-# launch of one is instant.
-ARG LEARNR2_COMMIT=aa1691bb8541faae636c0a541498895d16cafa66
+# has their latest. Then pre-render every tutorial, one per core, so a
+# student's first launch of one is instant.
+ARG LEARNR2_COMMIT=12eaf3106eb9f29caed828d9a4b207b6addce0d0
 ARG COURSE_PKG_REFRESH=local
 RUN echo "course-package refresh: ${COURSE_PKG_REFRESH}" \
  && R -q -e 'pak::pkg_install(c(paste0("PPBDS/learnr2@", Sys.getenv("LEARNR2_COMMIT")), "PPBDS/techne.tutorials", "learnr2-tutorials/openintro.modern"), dependencies = TRUE)' \
- && HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials()' \
+ && HOME=/home/rstudio R -q -e 'learnr2::prerender_tutorials(workers = parallel::detectCores())' \
  && rm -rf /tmp/Rtmp* /home/rstudio/.cache/R/pkgcache
 USER root
 
