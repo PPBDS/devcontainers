@@ -25,8 +25,9 @@ RUN usermod -l codespace -d /home/codespace -m rstudio \
     && ! grep -rl rstudio /etc/passwd /etc/group /etc/sudoers.d
 
 # OTEL: stop R printing an OpenTelemetry error on every render.
-# PKG_SYSREQS: pak must not try to apt-get system libraries; students cannot
-#   sudo. New system libraries go in the apt list below.
+# PKG_SYSREQS: pak must not apt-get system libraries on its own; it can take
+#   a library that is already here for a missing one. New system libraries
+#   go in the apt list below.
 # BROWSER: there is no desktop. VS Code replaces this inside its terminals.
 ENV OTEL_R_TRACES_EXPORTER=none \
     PKG_SYSREQS=false \
