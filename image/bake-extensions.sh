@@ -2,6 +2,7 @@
 # Bake VS Code extensions into the codespace user's VS Code server directory,
 # so the editor loads them at the first window paint and installs nothing at
 # attach. Run as codespace. Arguments: publisher/name/version, one per extension.
+# R Tutorials also takes `latest` for its version.
 #
 # Each extension is unzipped from its .vsix and recorded in extensions.json
 # with `pinned: true`, the only thing that stops VS Code auto-updating a
@@ -32,13 +33,15 @@ for spec in "$@"; do
 
     url="https://marketplace.visualstudio.com/_apis/public/gallery/publishers/${pub}/vsextensions/${name}/${ver}/vspackage"
     case "$pub.$name" in
-        PPBDS.vscode-r-tutorials) url="https://github.com/PPBDS/vscode-r-tutorials/releases/download/v${ver}/r-tutorials.vsix" ;;
+        PPBDS.vscode-r-tutorials) url="https://github.com/PPBDS/vscode-r-tutorials/releases/download/v${ver}/r-tutorials.vsix"
+                                  [ "$ver" = latest ] && url="https://github.com/PPBDS/vscode-r-tutorials/releases/latest/download/r-tutorials.vsix" ;;
         REditorSupport.r)         url="https://github.com/REditorSupport/vscode-R/releases/download/v${ver}/r-${ver}.vsix" ;;
     esac
-    dir="$(printf '%s.%s-%s' "$pub" "$name" "$ver" | tr '[:upper:]' '[:lower:]')"
     tmp="$(mktemp -d)"
     curl -fsSL --compressed --retry 5 --retry-all-errors --retry-delay 10 -o "$tmp/ext.vsix" "$url"
     python3 -m zipfile -e "$tmp/ext.vsix" "$tmp/x"
+    [ "$ver" = latest ] && ver="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$tmp/x/extension/package.json")"
+    dir="$(printf '%s.%s-%s' "$pub" "$name" "$ver" | tr '[:upper:]' '[:lower:]')"
     mkdir -p "$ext_dir/$dir"
     cp -R "$tmp/x/extension/." "$ext_dir/$dir/"
     rm -rf "$tmp"

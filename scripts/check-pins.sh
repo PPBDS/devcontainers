@@ -40,8 +40,7 @@ ext_row() { # name pinned latest
 }
 
 extensions() {
-  echo "== VS Code extensions (Visual Studio Marketplace, pre-releases skipped; R Tutorials on GitHub)"
-  ext_row "PPBDS.vscode-r-tutorials" "$(arg RT_EXT_VERSION)"          "$(gh_latest PPBDS/vscode-r-tutorials)"
+  echo "== VS Code extensions (Visual Studio Marketplace, pre-releases skipped)"
   ext_row "REditorSupport.r"         "$(arg VSCODE_R_VERSION)"        "$(vsm_latest REditorSupport.r)"
   ext_row "REditorSupport.r-syntax"  "$(arg R_SYNTAX_EXT_VERSION)"    "$(vsm_latest REditorSupport.r-syntax)"
   ext_row "quarto.quarto"            "$(arg QUARTO_EXT_VERSION)"      "$(vsm_latest quarto.quarto)"
