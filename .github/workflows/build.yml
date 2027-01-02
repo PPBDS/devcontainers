@@ -63,12 +63,24 @@ jobs:
           sha() { git ls-remote "https://github.com/$1" HEAD | cut -c1-12 | grep .; }
           echo "refresh=$(sha PPBDS/techne.tutorials)-$(sha learnr2-tutorials/openintro.modern)" | tee -a "$GITHUB_OUTPUT"
 
+      # The same for our R Tutorials extension: its newest release.
+      - name: Newest release of the R Tutorials extension
+        id: rt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(gh api repos/PPBDS/vscode-r-tutorials/releases/latest --jq .tag_name)"
+          echo "version=${tag#v}" | tee -a "$GITHUB_OUTPUT" | grep -E '^version=[0-9]+\.[0-9]+\.[0-9]+$'
+
       - name: Build and push the candidate
         uses: docker/build-push-action@v7
         with:
           context: .
           push: true
-          build-args: COURSE_PKG_REFRESH=${{ steps.course.outputs.refresh }}
+          build-args: |
+            COURSE_PKG_REFRESH=${{ steps.course.outputs.refresh }}
+            RT_EXT_VERSION=${{ steps.rt.outputs.version }}
           tags: ${{ steps.candidate.outputs.tag }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
