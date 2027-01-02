@@ -230,7 +230,7 @@ RUN npm install -g @observablehq/framework@1.13.4 && observable --version \
 # Codespace starts. Updating one means bumping its ARG here; vscode-R must
 # also match the launcher's pin. The build fails if one is behind its newest
 # release (scripts/check-pins.sh --extensions). See image/bake-extensions.sh.
-ARG RT_EXT_VERSION=1.3.0
+ARG RT_EXT_VERSION=1.4.0
 ARG VSCODE_R_VERSION=3.8.0
 ARG R_SYNTAX_EXT_VERSION=0.1.5
 ARG QUARTO_EXT_VERSION=1.142.0
